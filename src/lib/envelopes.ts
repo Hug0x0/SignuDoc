@@ -3542,7 +3542,14 @@ export async function sendDraftEnvelope(
     ),
     redirectPath: `/envelopes/${envelopeId}`,
     sentAt,
-    ...(signNowLink ? { signNowPath: `/sign/${signNowLink.token}` } : {}),
+    ...(signNowSigner && signNowLink
+      ? {
+          // Their invitation can fail while someone else's went out: then
+          // the sender is not told to look for an email that never came.
+          signNowEmailed: invitationMessageIds.has(signNowSigner.id),
+          signNowPath: `/sign/${signNowLink.token}`,
+        }
+      : {}),
   });
 }
 

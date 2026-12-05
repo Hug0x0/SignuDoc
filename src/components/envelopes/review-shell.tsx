@@ -109,6 +109,7 @@ export function ReviewShell({
   const [sendError, setSendError] = useState<string | null>(null);
   // Set when the sender is a signer who can sign straight away.
   const [signNow, setSignNow] = useState<{
+    emailed: boolean;
     redirectPath: string;
     signNowPath: string;
   } | null>(null);
@@ -168,6 +169,7 @@ export function ReviewShell({
         error?: string;
         notifiedSignerName?: string;
         redirectPath?: string;
+        signNowEmailed?: boolean;
         signNowPath?: string;
       } | null;
 
@@ -187,7 +189,11 @@ export function ReviewShell({
 
       // The sender waits for no email: they choose to sign now or later.
       if (payload?.signNowPath?.startsWith("/sign/")) {
-        setSignNow({ redirectPath, signNowPath: payload.signNowPath });
+        setSignNow({
+          emailed: payload.signNowEmailed !== false,
+          redirectPath,
+          signNowPath: payload.signNowPath,
+        });
         return;
       }
 
@@ -564,6 +570,7 @@ export function ReviewShell({
 
       {signNow ? (
         <SignNowDialog
+          emailed={signNow.emailed}
           onLater={() => window.location.assign(signNow.redirectPath)}
           onSignNow={() => window.location.assign(signNow.signNowPath)}
         />
@@ -573,6 +580,8 @@ export function ReviewShell({
 }
 
 type SignNowDialogProps = {
+  /** False when the sender's own invitation could not be emailed. */
+  emailed: boolean;
   onLater: () => void;
   onSignNow: () => void;
 };
@@ -581,7 +590,7 @@ type SignNowDialogProps = {
  * Shown once the envelope is sent, when the sender is one of its signers
  * and may sign now. Either way their invitation has already been emailed.
  */
-function SignNowDialog({ onLater, onSignNow }: SignNowDialogProps) {
+function SignNowDialog({ emailed, onLater, onSignNow }: SignNowDialogProps) {
   const [isLeaving, setIsLeaving] = useState(false);
 
   function leave(action: () => void) {
@@ -608,11 +617,20 @@ function SignNowDialog({ onLater, onSignNow }: SignNowDialogProps) {
             <DialogTitle>You are a signer on this document</DialogTitle>
             <DialogDescription asChild>
               <div className="space-y-3 text-sm leading-6 text-(--secondary)">
-                <p>
-                  Sign it now in this browser, or later from the signing email
-                  we sent you. Signing now asks for the same checks as the
-                  emailed link.
-                </p>
+                {emailed ? (
+                  <p>
+                    Sign it now in this browser, or later from the signing email
+                    we sent you. Signing now asks for the same checks as the
+                    emailed link.
+                  </p>
+                ) : (
+                  <p>
+                    We could not email you your signing link. Sign it now in
+                    this browser, or send yourself a reminder later from the
+                    envelope page. Signing now asks for the same checks as an
+                    emailed link.
+                  </p>
+                )}
               </div>
             </DialogDescription>
           </DialogHeader>

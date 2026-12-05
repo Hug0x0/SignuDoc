@@ -684,6 +684,7 @@ test("a sender who signs at the same time as everyone is handed their own link",
   const signNowPath = sent.signNowPath ?? "";
 
   assert.ok(signNowPath.startsWith("/sign/"));
+  assert.equal(sent.signNowEmailed, true);
 
   // The very link that was emailed to them: one invitation, one token.
   const stored = await database.query<{ hash: string | null }>(
@@ -696,6 +697,48 @@ test("a sender who signs at the same time as everyone is handed their own link",
     hashOpaqueToken(signNowPath.slice("/sign/".length)),
   );
   assert.equal(await invitationsTo(draft.envelopeId, bob.id), 1);
+});
+
+test("a sender whose own invitation failed still gets the link, marked as not emailed", async () => {
+  const senderEmail = `sam-${randomUUID()}@example.test`;
+  const draft = await createDraft([1, 1, 1], [undefined, senderEmail]);
+  // As above: the capture driver's write fails for the sender's invitation
+  // alone, while Ann's, the first, goes out and the envelope is sent.
+  const require = createRequire(import.meta.url);
+  const fsPromises = require("node:fs/promises") as {
+    writeFile: (...args: unknown[]) => Promise<unknown>;
+  };
+  const realWriteFile = fsPromises.writeFile;
+
+  fsPromises.writeFile = (...args: unknown[]) =>
+    String(args[1]).includes(senderEmail)
+      ? Promise.reject(new Error("mail refused"))
+      : realWriteFile(...args);
+  syncBuiltinESMExports();
+
+  const originalError = console.error;
+
+  console.error = () => undefined;
+
+  try {
+    const sent = await sendDraftEnvelope(
+      draft.userId,
+      draft.envelopeId,
+      { offerSignNow: true, senderEmail, senderName: "Sam Sender" },
+      { database },
+    );
+
+    assert.ok(sent.signNowPath?.startsWith("/sign/"));
+    assert.equal(sent.signNowEmailed, false);
+    assert.equal(
+      await invitationsTo(draft.envelopeId, draft.saved.signers[1]!.id),
+      0,
+    );
+  } finally {
+    console.error = originalError;
+    fsPromises.writeFile = realWriteFile;
+    syncBuiltinESMExports();
+  }
 });
 
 test("no link is handed back for ordered signing, other people, or API sends", async () => {
