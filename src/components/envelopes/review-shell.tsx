@@ -107,6 +107,11 @@ export function ReviewShell({
   const [notice, setNotice] = useState<string | null>(null);
   const [sendPhase, setSendPhase] = useState<SendPhase>("idle");
   const [sendError, setSendError] = useState<string | null>(null);
+  // Set when the sender is a signer who can sign straight away.
+  const [signNow, setSignNow] = useState<{
+    redirectPath: string;
+    signNowPath: string;
+  } | null>(null);
   const sendTimeoutRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -163,6 +168,7 @@ export function ReviewShell({
         error?: string;
         notifiedSignerName?: string;
         redirectPath?: string;
+        signNowPath?: string;
       } | null;
 
       if (!response.ok) {
@@ -178,6 +184,13 @@ export function ReviewShell({
       setIsConfirmationOpen(false);
       setNotice(buildSuccessMessage(notifiedSignerName));
       setSendPhase("idle");
+
+      // The sender waits for no email: they choose to sign now or later.
+      if (payload?.signNowPath?.startsWith("/sign/")) {
+        setSignNow({ redirectPath, signNowPath: payload.signNowPath });
+        return;
+      }
+
       sendTimeoutRef.current = window.setTimeout(() => {
         window.location.assign(redirectPath);
       }, redirectDelayMs);
@@ -548,7 +561,77 @@ export function ReviewShell({
           title={activeRecord.title}
         />
       ) : null}
+
+      {signNow ? (
+        <SignNowDialog
+          onLater={() => window.location.assign(signNow.redirectPath)}
+          onSignNow={() => window.location.assign(signNow.signNowPath)}
+        />
+      ) : null}
     </div>
+  );
+}
+
+type SignNowDialogProps = {
+  onLater: () => void;
+  onSignNow: () => void;
+};
+
+/**
+ * Shown once the envelope is sent, when the sender is one of its signers
+ * and may sign now. Either way their invitation has already been emailed.
+ */
+function SignNowDialog({ onLater, onSignNow }: SignNowDialogProps) {
+  const [isLeaving, setIsLeaving] = useState(false);
+
+  function leave(action: () => void) {
+    if (isLeaving) {
+      return;
+    }
+
+    setIsLeaving(true);
+    action();
+  }
+
+  return (
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) {
+          leave(onLater);
+        }
+      }}
+    >
+      <DialogContent className="max-w-md sm:p-8" showCloseButton={false}>
+        <div className="space-y-4">
+          <DialogHeader className="space-y-3">
+            <DialogTitle>You are a signer on this document</DialogTitle>
+            <DialogDescription asChild>
+              <div className="space-y-3 text-sm leading-6 text-(--secondary)">
+                <p>
+                  Sign it now in this browser, or later from the signing email
+                  we sent you. Signing now asks for the same checks as the
+                  emailed link.
+                </p>
+              </div>
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex flex-col-reverse gap-3 pt-2 sm:flex-row sm:justify-end">
+            <ShellButton
+              disabled={isLeaving}
+              onClick={() => leave(onLater)}
+              variant="secondary"
+            >
+              Later
+            </ShellButton>
+            <ShellButton disabled={isLeaving} onClick={() => leave(onSignNow)}>
+              Sign now
+            </ShellButton>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

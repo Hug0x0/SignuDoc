@@ -79,6 +79,8 @@ export const sendEnvelopeResponseSchema = z.object({
   notifiedSignerName: z.string().trim().min(1).max(160),
   redirectPath: z.string().trim().min(1),
   sentAt: unixTimestampSchema,
+  /** The sender's own signing page, when they can sign it now. */
+  signNowPath: z.string().startsWith("/sign/").optional(),
 });
 
 export const voidEnvelopeResponseSchema = z.object({
