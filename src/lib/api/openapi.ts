@@ -3,6 +3,7 @@
 // path here has a route file, so the two cannot drift apart. Lists of
 // allowed values come from the app's own, so they cannot drift either.
 
+import { SIGNER_LANGUAGES } from "../i18n.ts";
 import { getMaxSignersPerEnvelope } from "../signer-limit.ts";
 import {
   fieldTypes,
@@ -135,7 +136,7 @@ export function buildOpenApiDocument(
                 properties: {
                   language: {
                     type: "string",
-                    enum: ["en", "es"],
+                    enum: [...SIGNER_LANGUAGES],
                     description:
                       "Optional signer language. Inherits the install default when omitted; fixed when sent.",
                   },
@@ -285,7 +286,7 @@ export function buildOpenApiDocument(
           properties: {
             language: {
               type: "string",
-              enum: ["en", "es"],
+              enum: [...SIGNER_LANGUAGES],
               description:
                 "Certificate frame language; defaults to the install language at sending.",
             },
@@ -322,7 +323,7 @@ export function buildOpenApiDocument(
           properties: {
             language: {
               type: ["string", "null"],
-              enum: ["en", "es", null],
+              enum: [...SIGNER_LANGUAGES, null],
               description:
                 "Fixed language after sending; null in a draft inherits the install default.",
             },

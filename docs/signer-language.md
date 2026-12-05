@@ -66,6 +66,15 @@ The layer retains upstream's approver role and team access rules. Approvers see
 localized approval/rejection controls and receive approval invitations and
 reminders; certificate evidence distinguishes approvals from signatures.
 
+Brazilian Portuguese (`pt-BR`) is the third language, in
+`src/lib/i18n-pt-br.ts` (issue #259). It translates every key except the
+built-in disclosure sections (`disclosure.<section>.heading/text`): as with
+Spanish, only the English legal starting text ships, and an administrator
+writes the Portuguese disclosure under Settings, Organization. A catalogue
+test fails if any other key is missing. Dates use `pt-BR` formats, and a
+migration widens the language constraints of `app_settings`, `signers` and
+`envelopes` to accept `pt-BR`.
+
 Both implementation rounds of issue #200 are included; the PR remains a draft.
 Czech, Bulgarian and French catalogues and further legal starting texts are
 separate changes. No Czech legal text is shipped here.

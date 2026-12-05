@@ -110,9 +110,17 @@ const deadlineFormatters = {
     timeZone: "UTC",
     year: "numeric",
   }),
+  "pt-BR": new Intl.DateTimeFormat("pt-BR", {
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    month: "long",
+    timeZone: "UTC",
+    year: "numeric",
+  }),
 } as const;
 
-/** "December 12, 2026 at 9:20 PM UTC", or the same date in Spanish. */
+/** "December 12, 2026 at 9:20 PM UTC", or the same date in the signer's language. */
 export function formatDeadline(
   unixTimestamp: number,
   locale: keyof typeof deadlineFormatters = "en",

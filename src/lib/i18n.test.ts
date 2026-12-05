@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  dateLocale,
   dictionaries,
   en,
+  LANGUAGE_NAMES,
   t,
   translate,
   validateCatalogue,
@@ -87,4 +89,44 @@ test("plural rules select English and test-only Czech forms including fractions"
     ),
     "2 podpisů",
   );
+});
+
+test("Brazilian Portuguese translates every key but the built-in disclosure sections", () => {
+  // Only the English legal starting text ships: an administrator writes the
+  // Portuguese disclosure under Settings, Organization.
+  assert.deepEqual(
+    validateCatalogue(en, dictionaries["pt-BR"]).missing,
+    ["covers", "needs", "paper", "using", "withdraw"]
+      .flatMap((section) => [
+        `disclosure.${section}.heading`,
+        `disclosure.${section}.text`,
+      ])
+      .sort(
+        (left, right) =>
+          Object.keys(en).indexOf(left) - Object.keys(en).indexOf(right),
+      ),
+  );
+  assert.equal(
+    t("pt-BR", "email.invitation.subject", {
+      sender: "Ana",
+      title: "Contrato",
+    }),
+    "Ana pediu sua assinatura em “Contrato”",
+  );
+  assert.equal(
+    t("pt-BR", "disclosure.consent"),
+    "Li o aviso acima, consigo abrir e salvar arquivos PDF neste dispositivo e concordo em usar documentos e assinaturas eletrônicos para este documento.",
+  );
+  assert.equal(LANGUAGE_NAMES["pt-BR"], "Português (Brasil)");
+  assert.equal(dateLocale("pt-BR"), "pt-BR");
+});
+
+test("Brazilian Portuguese plurals follow the pt-BR rules", () => {
+  for (const [count, expected] of [
+    [1, "1 campo obrigatório restante"],
+    [2, "2 campos obrigatórios restantes"],
+    [10, "10 campos obrigatórios restantes"],
+  ] as const) {
+    assert.equal(t("pt-BR", "live.remaining", { count }), expected);
+  }
 });

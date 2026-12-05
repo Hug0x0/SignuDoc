@@ -52,7 +52,7 @@ import { countAnswerableFields, isNumberEntry } from "@/lib/field-choices";
 import { getInitials } from "@/lib/initials";
 import { truncateToWholeCharacters } from "@/lib/text-truncate";
 import { postToEmbedParent } from "./embed-parent-message";
-import { type SignerLocale, t } from "@/lib/i18n";
+import { dateLocale, type SignerLocale, t } from "@/lib/i18n";
 
 const typedSignatureFont =
   '"Snell Roundhand", "Brush Script MT", "Segoe Script", cursive';
@@ -570,7 +570,7 @@ export function SigningLiveShell({
   const [drawnSignatureVersion, setDrawnSignatureVersion] = useState(0);
   const [zoomLevel, setZoomLevel] = useState(DEFAULT_DOCUMENT_ZOOM_LEVEL);
   const [localDateLabel] = useState(() =>
-    new Intl.DateTimeFormat(locale === "es" ? "es-ES" : "en-US", {
+    new Intl.DateTimeFormat(dateLocale(locale), {
       day: "numeric",
       month: "long",
       year: "numeric",

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
 import { PublicDocumentShell } from "@/components/layout/public-document-shell";
-import { t } from "@/lib/i18n";
+import { SIGNER_LANGUAGES, t, type SignerLocale } from "@/lib/i18n";
 import { getSettings } from "@/lib/settings";
 import { STALE_DRAFT_RETENTION_DAYS } from "@/lib/retention";
 
@@ -12,9 +12,9 @@ import { STALE_DRAFT_RETENTION_DAYS } from "@/lib/retention";
 // policy. The organization remains the controller and should check it.
 
 type PrivacyProps = { searchParams: Promise<{ language?: string }> };
-async function privacyLocale(props: PrivacyProps) {
+async function privacyLocale(props: PrivacyProps): Promise<SignerLocale> {
   const { language } = await props.searchParams;
-  return language === "es" || language === "en" ? language : "en";
+  return SIGNER_LANGUAGES.find((code) => code === language) ?? "en";
 }
 export async function generateMetadata(props: PrivacyProps): Promise<Metadata> {
   const locale = await privacyLocale(props);
