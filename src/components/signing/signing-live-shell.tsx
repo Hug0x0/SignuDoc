@@ -1703,6 +1703,24 @@ export function SigningLiveShell({
               current ? { ...current, mode } : null,
             )
           }
+          // An optional stamp the signer added can be taken off again.
+          onRemove={
+            signatureValues[signatureModal.fieldId] &&
+            !record.currentSignerFields.find(
+              (field) => field.id === signatureModal.fieldId,
+            )?.required
+              ? () => {
+                  setSignatureValues((current) => {
+                    const next = { ...current };
+
+                    delete next[signatureModal.fieldId];
+
+                    return next;
+                  });
+                  setSignatureModal(null);
+                }
+              : undefined
+          }
           savedStamp={savedStamp}
         />
       ) : signatureModal ? (
@@ -2710,6 +2728,7 @@ function StampModal({
   onApply,
   onClose,
   onModeChange,
+  onRemove,
   savedStamp,
 }: {
   canRememberStamp: boolean;
@@ -2718,6 +2737,8 @@ function StampModal({
   onApply: (entry: SignatureEntry) => void;
   onClose: () => void;
   onModeChange: (mode: SignatureMode) => void;
+  /** Set for an optional stamp already added: clears it. */
+  onRemove?: () => void;
   savedStamp: string | null;
 }) {
   const [uploadedStampDataUrl, setUploadedStampDataUrl] = useState<
@@ -2862,6 +2883,11 @@ function StampModal({
       ) : null}
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+        {onRemove ? (
+          <ShellButton onClick={onRemove} variant="ghost">
+            Remove stamp
+          </ShellButton>
+        ) : null}
         <ShellButton onClick={onClose} variant="secondary">
           Cancel
         </ShellButton>
