@@ -1500,6 +1500,44 @@ type SignerPhotoRecord = {
 };
 
 /**
+ * Called with the signer's row locked, just before the signature is stored:
+ * the photo the signature's record names must still be the signer's photo.
+ * A retake from another tab, saved between the first check and the lock,
+ * would otherwise leave the record and the certificate naming a photo that
+ * has been replaced and deleted. Taking a photo locks the same row, so no
+ * retake can land after this check and before the signature commits.
+ */
+async function assertSignerPhotoUnchanged(
+  tx: DbExecutor,
+  signerId: string,
+  photo: SignerPhotoRecord | null,
+): Promise<void> {
+  if (!photo) {
+    return;
+  }
+
+  const current = await queryOne<{
+    sha256: string | null;
+    takenAt: number | null;
+  }>(
+    tx,
+    `
+      SELECT photo_sha256 AS "sha256", photo_taken_at AS "takenAt"
+      FROM signers
+      WHERE id = $1 AND photo_key IS NOT NULL
+    `,
+    [signerId],
+  );
+
+  if (current?.sha256 !== photo.sha256 || current.takenAt !== photo.takenAt) {
+    throw new SigningMutationError(
+      "Your photo was retaken while you were finishing. Finish again to sign with the new photo.",
+      409,
+    );
+  }
+}
+
+/**
  * Refuses to go on when the sender asked for a photo of this signer and
  * none was taken. Returns the photo, for the record of the signature, or
  * null when none was asked for.
@@ -3330,6 +3368,7 @@ async function submitSigningOnce(
           signerId: currentSignerId,
           tokenHash: presentedTokenHash,
         });
+        await assertSignerPhotoUnchanged(tx, currentSignerId, signerPhoto);
 
         for (const update of fieldUpdates.values()) {
           const result = await tx.query(
@@ -3604,6 +3643,7 @@ async function submitSigningOnce(
           signerId: currentSignerId,
           tokenHash: presentedTokenHash,
         });
+        await assertSignerPhotoUnchanged(tx, currentSignerId, signerPhoto);
 
         // The final files are made from the signers, fields and audit trail
         // read before the lock, which hold everyone else's signature: a

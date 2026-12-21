@@ -10,11 +10,13 @@ import { buildSignerPhotoKey } from "./services/storage-keys.ts";
 import {
   MAX_SIGNER_PHOTO_BYTES,
   parseSignerPhotoDataUrl,
-  readJpegSize,
   SignerPhotoInputError,
   signerPhotoRequestSchema,
 } from "./signer-photo.ts";
 import {
+  cameraJpeg,
+  headerOnlyJpeg,
+  headerOnlyPng,
   jpegBytes,
   jpegDataUrl,
   pngBytes,
@@ -45,16 +47,60 @@ test("a PNG is accepted too, and the bytes decide the type, not the label", () =
   assert.equal(photo.width, 640);
 });
 
-test("a JPEG's size is found after fill bytes, and not without a frame header", () => {
-  assert.deepEqual(readJpegSize(jpegBytes(800, 600, { fillBefore: true })), {
-    height: 600,
-    width: 800,
-  });
-  assert.equal(
-    readJpegSize(Buffer.from([0xff, 0xd8, 0xff, 0xda, 0x00, 0x02, 0x00])),
-    null,
+test("a photo from a standard JPEG encoder is read through to its end", () => {
+  // Colour, 2x2 chroma subsampling and restart markers.
+  const photo = parseSignerPhotoDataUrl(
+    `data:image/jpeg;base64,${cameraJpeg().toString("base64")}`,
   );
-  assert.equal(readJpegSize(Buffer.from("not a jpeg")), null);
+
+  assert.equal(photo.width, 160);
+  assert.equal(photo.height, 120);
+});
+
+test("fill bytes before a marker do not stop a JPEG from being read", () => {
+  const photo = parseSignerPhotoDataUrl(
+    `data:image/jpeg;base64,${jpegBytes(800, 600, { fillBefore: true }).toString("base64")}`,
+  );
+
+  assert.equal(photo.width, 800);
+});
+
+test("a photo that is only a header naming a size, with no picture, is refused", () => {
+  for (const bytes of [headerOnlyJpeg(1280, 720), headerOnlyPng(640, 480)]) {
+    assert.throws(
+      () =>
+        parseSignerPhotoDataUrl(
+          `data:image/jpeg;base64,${bytes.toString("base64")}`,
+        ),
+      /could not be read/,
+    );
+  }
+});
+
+test("a cut-off or damaged photo is refused", () => {
+  const camera = cameraJpeg();
+  const png = pngBytes(640, 480);
+  const damagedPng = Buffer.from(png);
+
+  // A byte of the image data, so its chunk's CRC no longer matches.
+  damagedPng[50] = damagedPng[50]! ^ 0xff;
+
+  for (const bytes of [
+    // Without its last quarter, end-of-image marker included.
+    camera.subarray(0, Math.floor(camera.byteLength * 0.75)),
+    // The scan without its end-of-image marker.
+    camera.subarray(0, camera.byteLength - 2),
+    png.subarray(0, png.byteLength - 20),
+    damagedPng,
+  ]) {
+    assert.throws(
+      () =>
+        parseSignerPhotoDataUrl(
+          `data:image/jpeg;base64,${bytes.toString("base64")}`,
+        ),
+      /could not be read/,
+    );
+  }
 });
 
 test("anything that is not a JPEG or PNG image is refused", () => {
@@ -91,7 +137,7 @@ test("a photo too big in bytes, or of a size no camera takes, is refused", () =>
   assert.throws(
     () =>
       parseSignerPhotoDataUrl(
-        `data:image/png;base64,${pngBytes(60000, 60000).toString("base64")}`,
+        `data:image/png;base64,${headerOnlyPng(60000, 60000).toString("base64")}`,
       ),
     /size/,
   );

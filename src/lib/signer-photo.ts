@@ -4,12 +4,21 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { type DbExecutor, getDb, queryOne } from "./db/connection.ts";
+import {
+  checkBaselineJpegComplete,
+  checkPngComplete,
+  ImageIntegrityError,
+  type ImageSize,
+  isJpeg,
+  isPng,
+} from "./image-integrity.ts";
 import { signerPhotoFaceChecks } from "./signer-photo-analysis.ts";
 
 // The photo a signer takes of themselves before signing, when the sender
 // asked for one (issue #354). Everything about the image is checked here,
-// on the server, before it is stored: that it is a JPEG or PNG, not too big
-// in bytes or in pixels, and not too small to show a face. What the image
+// on the server, before it is stored: that it is a whole JPEG or PNG (see
+// image-integrity.ts), not too big in bytes or in pixels, and not too small
+// to show a face. What the image
 // shows is not: the server has no face detector. What the signer's browser
 // checked (signer-photo-analysis.ts) is recorded as the browser reported
 // it, and the certificate says so.
@@ -48,88 +57,6 @@ export type ParsedSignerPhoto = {
   sha256: string;
   width: number;
 };
-
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-
-/** Width and height from a PNG's header, or null when it is not a PNG. */
-function readPngSize(bytes: Buffer): { height: number; width: number } | null {
-  const isPng =
-    bytes.byteLength >= 24 &&
-    PNG_SIGNATURE.every((value, index) => bytes[index] === value) &&
-    bytes.toString("ascii", 12, 16) === "IHDR";
-
-  return isPng
-    ? { height: bytes.readUInt32BE(20), width: bytes.readUInt32BE(16) }
-    : null;
-}
-
-/**
- * Width and height from a JPEG's frame header (its first SOF marker), or
- * null when it is not a JPEG or has no frame header before its image data.
- */
-export function readJpegSize(
-  bytes: Buffer,
-): { height: number; width: number } | null {
-  if (bytes.byteLength < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
-    return null;
-  }
-
-  let offset = 2;
-
-  while (offset + 4 <= bytes.byteLength) {
-    if (bytes[offset] !== 0xff) {
-      return null;
-    }
-
-    const marker = bytes[offset + 1]!;
-
-    // Fill bytes before a marker.
-    if (marker === 0xff) {
-      offset += 1;
-      continue;
-    }
-
-    // Markers that stand alone, with no length.
-    if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      offset += 2;
-      continue;
-    }
-
-    // End of image, or the image data begins: no frame header was found.
-    if (marker === 0xd9 || marker === 0xda) {
-      return null;
-    }
-
-    const length = bytes.readUInt16BE(offset + 2);
-
-    if (length < 2) {
-      return null;
-    }
-
-    // SOF0 to SOF15, apart from DHT (C4), JPG (C8) and DAC (CC).
-    const isFrameHeader =
-      marker >= 0xc0 &&
-      marker <= 0xcf &&
-      marker !== 0xc4 &&
-      marker !== 0xc8 &&
-      marker !== 0xcc;
-
-    if (isFrameHeader) {
-      if (offset + 9 > bytes.byteLength) {
-        return null;
-      }
-
-      return {
-        height: bytes.readUInt16BE(offset + 5),
-        width: bytes.readUInt16BE(offset + 7),
-      };
-    }
-
-    offset += 2 + length;
-  }
-
-  return null;
-}
 
 /**
  * Checks the photo a signer sent, as a data URL, and returns its bytes and
@@ -170,15 +97,33 @@ export function parseSignerPhotoDataUrl(dataUrl: string): ParsedSignerPhoto {
     throw new SignerPhotoInputError("The photo is too large.");
   }
 
-  // The bytes decide what the file is, not the type the browser named.
-  const png = readPngSize(bytes);
-  const jpeg = png ? null : readJpegSize(bytes);
-  const size = png ?? jpeg;
+  // The bytes decide what the file is, not the type the browser named, and
+  // the whole picture must be there, not only a header naming its size.
+  const png = isPng(bytes);
+  let size: ImageSize;
 
-  if (!size) {
+  if (!png && !isJpeg(bytes)) {
     throw new SignerPhotoInputError(
       "The photo must be sent as a JPEG or PNG image.",
     );
+  }
+
+  try {
+    size = png
+      ? checkPngComplete(bytes, { maxPixels: MAX_SIGNER_PHOTO_PIXELS })
+      : checkBaselineJpegComplete(bytes, {
+          maxPixels: MAX_SIGNER_PHOTO_PIXELS,
+        });
+  } catch (error) {
+    if (error instanceof ImageIntegrityError) {
+      throw new SignerPhotoInputError(
+        error.message === "Too many pixels."
+          ? "The photo's size is not one a camera takes. Take it again."
+          : "The photo could not be read. Take it again.",
+      );
+    }
+
+    throw error;
   }
 
   if (

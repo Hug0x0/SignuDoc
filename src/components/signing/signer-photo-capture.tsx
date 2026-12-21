@@ -115,6 +115,11 @@ export function SignerPhotoCapture({
 }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  // The camera can be granted after the dialog has closed, or after the
+  // signer asked again: a stream that arrives for a request no longer
+  // current is stopped at once, so no camera is left running unseen.
+  const mountedRef = useRef(false);
+  const cameraRequestRef = useRef(0);
   const [phase, setPhase] = useState<Phase>("idle");
   const [message, setMessage] = useState<string | null>(null);
   const [taken, setTaken] = useState<Taken | null>(null);
@@ -127,7 +132,15 @@ export function SignerPhotoCapture({
     streamRef.current = null;
   }
 
-  useEffect(() => stopCamera, []);
+  useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      cameraRequestRef.current += 1;
+      stopCamera();
+    };
+  }, []);
 
   async function startCamera() {
     setMessage(null);
@@ -141,6 +154,8 @@ export function SignerPhotoCapture({
 
     setPhase("starting");
 
+    const request = ++cameraRequestRef.current;
+
     try {
       stopCamera();
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -152,6 +167,14 @@ export function SignerPhotoCapture({
         },
       });
 
+      if (!mountedRef.current || request !== cameraRequestRef.current) {
+        for (const track of stream.getTracks()) {
+          track.stop();
+        }
+
+        return;
+      }
+
       streamRef.current = stream;
 
       if (videoRef.current) {
@@ -161,6 +184,10 @@ export function SignerPhotoCapture({
 
       setPhase("live");
     } catch (error) {
+      if (!mountedRef.current || request !== cameraRequestRef.current) {
+        return;
+      }
+
       stopCamera();
       setPhase("error");
       setMessage(describeCameraError(error, embedded));
