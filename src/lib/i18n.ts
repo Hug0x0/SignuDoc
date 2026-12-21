@@ -140,6 +140,8 @@ export const en = {
     "Your account cannot sign this document right now: an administrator has to confirm your identity, and your email address must be confirmed. Ask the sender or an administrator.",
   "error.credentials.locked":
     "This account is locked for signing after {attempts} wrong passwords. Ask an administrator to unlock it.",
+  "error.credentials.signerNameMismatch":
+    "This signing link was sent under a different name than your account's confirmed name. Part 11 signatures are made in the confirmed name, so this invitation cannot be signed. Ask the sender to void this envelope with a reason and send a new one in your confirmed name.",
   "error.credentials.wrongMany":
     "That email address or password is not right. {count} tries are left before the account is locked for signing.",
   "error.credentials.wrongOne":
@@ -292,6 +294,13 @@ export const en = {
   "email.invitation.subject": '{sender} requested your signature on "{title}"',
   "email.newestLink":
     "If you receive a newer invitation or reminder link, use the newest one.",
+  "approval.part11Account":
+    "You will be asked for the email address and password of your own {product} account to approve.",
+  "email.part11Account":
+    "You will be asked for the email address and password of your own {product} account to sign.",
+  "email.sharedAddressLine":
+    "This link is for {name} only. Anyone else who shares this email address gets their own link.",
+  "email.subjectForSigner": "For {name}: {subject}",
   "email.noAccount": "You do not need a {product} account to sign.",
   "email.reminder.auto.intro":
     '{sender} is still waiting for your signature on "{title}", sent through {product}.',
@@ -348,6 +357,9 @@ export const en = {
   "live.assignedFields": "Assigned fields",
   "live.canvasClearedMany": "Canvas cleared {count} times",
   "live.canvasClearedOne": "Canvas cleared once",
+  "live.answerTooLong":
+    "This answer is too long to fit in its box on the document. Shorten it to {max} characters or fewer.",
+  "live.tickTheBox": "Tick the box",
   "live.checked": "Checked",
   "live.chooseOne": "Choose one",
   "live.currentSigner": "Current signer",
@@ -437,8 +449,14 @@ export const en = {
   "privacy.fallbackOrganization": "The organization that runs this site",
   "privacy.intro":
     "{organization} uses this site to send documents for electronic signature. This notice says what is collected about you when you sign, why, and what you can do about it.",
-  "privacy.recipients.body":
+  "privacy.recipients.vercelBlob":
     "The other parties to the document see your name, email and signature. The services that run this site process it for {organization}: the hosting provider (Vercel), the database provider (such as Neon), file storage (Vercel Blob) and the email provider (Resend). Some are based in the United States; where information leaves the European Economic Area, it is protected by the EU-US Data Privacy Framework or by standard contractual clauses.",
+  "privacy.recipients.vercelStorage":
+    "The other parties to the document see your name, email and signature. The services that run this site process it for {organization}: the hosting provider (Vercel), the database provider (such as Neon), the site's configured file storage and the email provider (Resend). Some are based in the United States; where information leaves the European Economic Area, it is protected by the EU-US Data Privacy Framework or by standard contractual clauses.",
+  "privacy.recipients.selfHostedBlob":
+    "The other parties to the document see your name, email and signature. {organization} hosts this site alongside its database. Any hosting or database provider it uses, file storage (Vercel Blob) and the email provider (Resend) process your information on its behalf. Some are based in the United States; where information leaves the European Economic Area, it is protected by the EU-US Data Privacy Framework or by standard contractual clauses.",
+  "privacy.recipients.selfHostedLocal":
+    "The other parties to the document see your name, email and signature. {organization} hosts this site and stores documents on its own storage alongside its database. Any hosting or database provider it uses, and the email provider (Resend) when emails are sent, process your information on its behalf. Where any of those services are based in the United States and information leaves the European Economic Area, it is protected by the EU-US Data Privacy Framework or by standard contractual clauses.",
   "privacy.recipients.heading": "Who else handles it",
   "privacy.responsible.body":
     "{organization} is responsible for your information (the \u201ccontroller\u201d).",
@@ -465,7 +483,7 @@ export const en = {
   "providerProblem.failed":
     "{provider} could not complete your signature. Nothing was signed. Try again, or ask the sender for help.",
   "providerProblem.name":
-    "The certificate you signed with at {provider} is not in the name this document was sent to. Nothing was signed. If the name is wrong, ask the sender to send the document again under the name on your certificate.",
+    "The certificate you signed with at {provider} is not in the name this document was sent to. Nothing was signed. If your name was entered wrong, ask the sender to correct it to the name on your certificate. They can change it on this document, and you will get a new signing link.",
   "state.alreadySigned.description":
     "You already signed or approved this document. No further action is needed.",
   "state.alreadySigned.title": "You've already finished",
@@ -649,6 +667,8 @@ export const es: Partial<Record<SignerMessageKey, Message>> = {
     "Su cuenta no puede firmar este documento en este momento: un administrador debe confirmar su identidad y su dirección de correo debe estar confirmada. Pida ayuda al remitente o a un administrador.",
   "error.credentials.locked":
     "Esta cuenta quedó bloqueada para firmar después de {attempts} contraseñas incorrectas. Pida a un administrador que la desbloquee.",
+  "error.credentials.signerNameMismatch":
+    "Este enlace de firma se envió a un nombre distinto del nombre confirmado de su cuenta. Las firmas Part 11 se hacen con el nombre confirmado, así que esta invitación no se puede firmar. Pida al remitente que anule este sobre indicando un motivo y envíe uno nuevo a su nombre confirmado.",
   "error.credentials.wrongMany":
     "Ese correo o esa contraseña no son correctos. Quedan {count} intentos antes de que la cuenta se bloquee para firmar.",
   "error.credentials.wrongOne":
@@ -794,6 +814,13 @@ export const es: Partial<Record<SignerMessageKey, Message>> = {
   "email.invitation.subject": "{sender} le pide su firma en «{title}»",
   "email.newestLink":
     "Si recibe un enlace de invitación o recordatorio más nuevo, use el más nuevo.",
+  "approval.part11Account":
+    "Se le pedirán la dirección de correo y la contraseña de su propia cuenta de {product} para aprobar.",
+  "email.part11Account":
+    "Se le pedirán la dirección de correo y la contraseña de su propia cuenta de {product} para firmar.",
+  "email.sharedAddressLine":
+    "Este enlace es solo para {name}. Cualquier otra persona que comparta esta dirección de correo recibe su propio enlace.",
+  "email.subjectForSigner": "Para {name}: {subject}",
   "email.noAccount": "No necesita una cuenta de {product} para firmar.",
   "email.reminder.auto.intro":
     "{sender} sigue esperando su firma en «{title}», enviado a través de {product}.",
@@ -850,6 +877,9 @@ export const es: Partial<Record<SignerMessageKey, Message>> = {
   "live.assignedFields": "Campos asignados",
   "live.canvasClearedMany": "Lienzo borrado {count} veces",
   "live.canvasClearedOne": "Lienzo borrado una vez",
+  "live.answerTooLong":
+    "Esta respuesta es demasiado larga para caber en su casilla del documento. Acórtela a {max} caracteres o menos.",
+  "live.tickTheBox": "Marque la casilla",
   "live.checked": "Marcada",
   "live.chooseOne": "Elija una opción",
   "live.currentSigner": "Firmante actual",
@@ -940,8 +970,14 @@ export const es: Partial<Record<SignerMessageKey, Message>> = {
   "privacy.fallbackOrganization": "La organización que administra este sitio",
   "privacy.intro":
     "{organization} usa este sitio para enviar documentos para firma electrónica. Este aviso indica qué se recopila sobre usted cuando firma, con qué fin y qué puede hacer al respecto.",
-  "privacy.recipients.body":
+  "privacy.recipients.vercelBlob":
     "Las demás partes del documento ven su nombre, correo y firma. Los servicios que operan este sitio los tratan para {organization}: el proveedor de alojamiento (Vercel), el proveedor de base de datos (por ejemplo Neon), el almacenamiento de archivos (Vercel Blob) y el proveedor de correo (Resend). Algunos están en Estados Unidos; cuando la información sale del Espacio Económico Europeo, queda protegida por el Marco de Privacidad de Datos UE-EE. UU. o por cláusulas contractuales tipo.",
+  "privacy.recipients.vercelStorage":
+    "Las demás partes del documento ven su nombre, correo y firma. Los servicios que operan este sitio los tratan para {organization}: el proveedor de alojamiento (Vercel), el proveedor de base de datos (por ejemplo Neon), el almacenamiento de archivos configurado para el sitio y el proveedor de correo (Resend). Algunos están en Estados Unidos; cuando la información sale del Espacio Económico Europeo, queda protegida por el Marco de Privacidad de Datos UE-EE. UU. o por cláusulas contractuales tipo.",
+  "privacy.recipients.selfHostedBlob":
+    "Las demás partes del documento ven su nombre, correo y firma. {organization} aloja este sitio junto con su base de datos. Los proveedores de alojamiento o de base de datos que use, el almacenamiento de archivos (Vercel Blob) y el proveedor de correo (Resend) tratan su información por cuenta suya. Algunos están en Estados Unidos; cuando la información sale del Espacio Económico Europeo, queda protegida por el Marco de Privacidad de Datos UE-EE. UU. o por cláusulas contractuales tipo.",
+  "privacy.recipients.selfHostedLocal":
+    "Las demás partes del documento ven su nombre, correo y firma. {organization} aloja este sitio y guarda los documentos en su propio almacenamiento junto con su base de datos. Los proveedores de alojamiento o de base de datos que use, y el proveedor de correo (Resend) cuando se envían correos, tratan su información por cuenta suya. Si alguno de esos servicios está en Estados Unidos y la información sale del Espacio Económico Europeo, queda protegida por el Marco de Privacidad de Datos UE-EE. UU. o por cláusulas contractuales tipo.",
   "privacy.recipients.heading": "Quién más la trata",
   "privacy.responsible.body":
     "{organization} es responsable de su información (el «responsable del tratamiento»).",
@@ -968,7 +1004,7 @@ export const es: Partial<Record<SignerMessageKey, Message>> = {
   "providerProblem.failed":
     "{provider} no pudo completar su firma. No se firmó nada. Inténtelo de nuevo o pida ayuda al remitente.",
   "providerProblem.name":
-    "El certificado con el que firmó en {provider} no está a nombre de la persona a la que se envió este documento. No se firmó nada. Si el nombre no es correcto, pida al remitente que envíe el documento de nuevo con el nombre que figura en su certificado.",
+    "El certificado con el que firmó en {provider} no está a nombre de la persona a la que se envió este documento. No se firmó nada. Si su nombre se escribió mal, pida al remitente que lo corrija con el nombre que figura en su certificado. Puede cambiarlo en este documento, y usted recibirá un nuevo enlace de firma.",
   "state.alreadySigned.description":
     "Ya firmó o aprobó este documento. No necesita hacer nada más.",
   "state.alreadySigned.title": "Ya ha terminado",

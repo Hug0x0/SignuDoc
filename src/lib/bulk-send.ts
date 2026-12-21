@@ -26,11 +26,17 @@ import {
   replaceDraftEnvelopeSigners,
   sendDraftEnvelope,
 } from "./envelopes.ts";
-import { describePart11SignerProblem, findSignerAccounts } from "./part11.ts";
+import {
+  describePart11SignerProblem,
+  describePart11TemplateProblem,
+  findSignerAccounts,
+  PART11_SHARED_EMAIL_MESSAGE,
+} from "./part11.ts";
 import {
   bulkSendRequestSchema,
   type BulkSendRequest,
 } from "./schemas/bulk-send.ts";
+import { sharedEmailAddresses } from "./schemas/signer.ts";
 import { logRouteError } from "./security/logging.ts";
 import { DocumentImportError } from "./services/document-import.ts";
 import {
@@ -40,6 +46,7 @@ import {
 import { readStoredSettings } from "./settings.ts";
 import {
   createDraftFromTemplate,
+  describeTemplateDropdownProblem,
   describeUnsendableTemplate,
   getTemplateForBulkSend,
   TemplateError,
@@ -195,6 +202,13 @@ async function applyPart11Problems(
   return rows.map((row) => {
     if (row.status !== "ok") {
       return row;
+    }
+
+    // Sending refuses two Part 11 signers at one address, as each signs with
+    // the account found by it. Say so here, before anything is made: both
+    // names can still match that one account.
+    if (sharedEmailAddresses(row.signers).size > 0) {
+      return withReason(row, PART11_SHARED_EMAIL_MESSAGE);
     }
 
     for (const signer of row.signers) {
@@ -754,16 +768,27 @@ export async function bulkSendFromTemplate(
   }: BulkSendOptions = {},
 ): Promise<BulkSendResult> {
   const parsedInput = bulkSendRequestSchema.parse(input);
-  const template = await getTemplateForBulkSend(userId, templateId, database);
+  const template = await getTemplateForBulkSend(userId, templateId, database, {
+    checkDropdownReadability: false,
+  });
 
   if (!template) {
     throw new TemplateError("Template not found.", 404);
   }
 
-  const unsendable = describeUnsendableTemplate(
-    template.roles,
-    template.fields,
-  );
+  const part11 = (await readStoredSettings(database))?.part11Mode ?? false;
+  const unsendable =
+    describeUnsendableTemplate(template.roles, template.fields) ??
+    (part11 ? describePart11TemplateProblem(template.roles) : null) ??
+    (await describeTemplateDropdownProblem(
+      template.roles,
+      template.fields,
+      {
+        filename: template.sourcePdfFilename,
+        key: template.sourcePdfKey,
+      },
+      storageService,
+    ));
 
   if (unsendable) {
     throw new BulkSendError(unsendable, 400);
@@ -797,11 +822,16 @@ export async function bulkSendFromTemplate(
   const copyRecipientEmails = (parsedInput.copyRecipients ?? []).map(
     (recipient) => recipient.email,
   );
+  // The roles' steps, as a draft made from the template gets them (see
+  // templates.ts). One saved before steps existed has none.
+  const roleSteps = template.roles.every((role) => role.step !== undefined)
+    ? template.roles.map((role) => role.step!)
+    : [];
   const validatedRows = validateBulkSendRows(
     parsedCsv.rows,
     copyRecipientEmails,
+    roleSteps,
   );
-  const part11 = (await readStoredSettings(database))?.part11Mode ?? false;
   const rows = part11
     ? await applyPart11Problems(
         validatedRows,

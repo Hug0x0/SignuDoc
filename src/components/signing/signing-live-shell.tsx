@@ -21,6 +21,11 @@ import {
 } from "@/components/layout/nav-items";
 import { PublicLegalFooter } from "@/components/layout/public-legal-links";
 import {
+  type DateFormat,
+  dateFormats,
+  formatSigningDate,
+} from "@/lib/signing-date";
+import {
   beginDocumentPanGesture,
   clampDocumentZoomLevel,
   DEFAULT_DOCUMENT_ZOOM_LEVEL,
@@ -39,8 +44,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FittedFieldText } from "@/components/ui/fitted-field-text";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  SignatureModeTabs,
+  type SignatureModeTabsPrimitives,
+} from "@/components/signing/signature-mode-tabs";
 import { SigningStateScreen } from "@/components/signing/signing-state-screen";
 import {
   type SigningCurrentField,
@@ -48,11 +58,12 @@ import {
   type SigningVisibleField,
 } from "@/lib/schemas/signing";
 import { type SigningSubmission } from "@/lib/schemas/field";
+import { MAX_DECLINE_REASON_LENGTH } from "@/lib/schemas/signer";
 import { countAnswerableFields, isNumberEntry } from "@/lib/field-choices";
 import { getInitials } from "@/lib/initials";
 import { truncateToWholeCharacters } from "@/lib/text-truncate";
 import { postToEmbedParent } from "./embed-parent-message";
-import { dateLocale, type SignerLocale, t } from "@/lib/i18n";
+import { type SignerLocale, t } from "@/lib/i18n";
 
 const typedSignatureFont =
   '"Snell Roundhand", "Brush Script MT", "Segoe Script", cursive';
@@ -116,12 +127,6 @@ function shouldShowInlineFieldLabel(
     field.width >= compactFieldWidthThreshold &&
     field.height >= compactFieldHeightThreshold
   );
-}
-
-function shouldShowInlineFieldValue(
-  field: Pick<SigningCurrentField | SigningVisibleField, "height" | "width">,
-) {
-  return field.width >= 0.08 && field.height >= 0.03;
 }
 
 function getCanvasFieldLabel(
@@ -232,8 +237,8 @@ function withoutKey(record: Record<string, number>, key: string) {
   return next;
 }
 
-function describeTooLongAnswer(maxCharacters: number) {
-  return `This answer is too long to fit in its box on the document. Shorten it to ${maxCharacters} characters or fewer.`;
+function describeTooLongAnswer(maxCharacters: number, locale: SignerLocale) {
+  return t(locale, "live.answerTooLong", { max: maxCharacters });
 }
 
 /** A number field holding something that is not a number. */
@@ -244,6 +249,12 @@ function hasInvalidNumber(
   const value = (textValues[field.id] ?? "").trim();
 
   return field.type === "number" && value.length > 0 && !isNumberEntry(value);
+}
+
+// Typed answers are checked against their box on the document while the
+// signer types, the same way signing checks them when they finish.
+function isTypedAnswerField(field: SigningCurrentField): boolean {
+  return field.type === "text" || field.type === "number";
 }
 
 function getSummaryLabel(field: SigningCurrentField, locale: SignerLocale) {
@@ -296,13 +307,13 @@ function getCompletionValue(
   fields: readonly SigningCurrentField[],
   {
     checkboxValues,
-    localDateLabel,
+    localDateLabels,
     locale,
     signatureValues,
     signerName,
     textValues,
   }: EnteredValues & {
-    localDateLabel: string;
+    localDateLabels: Record<DateFormat, string>;
     locale: SignerLocale;
     signerName: string;
   },
@@ -330,9 +341,13 @@ function getCompletionValue(
   }
 
   if (field.type === "checkbox") {
+    // Only required checkboxes are listed, so an unticked one is still to
+    // do (issue #214).
     return checkboxValues[field.id]
       ? t(locale, "live.checked")
-      : t(locale, "live.optional");
+      : field.required
+        ? t(locale, "live.tickTheBox")
+        : t(locale, "live.optional");
   }
 
   if (field.type === "radio") {
@@ -343,7 +358,7 @@ function getCompletionValue(
     return chosen ? getFieldLabel(chosen, locale) : t(locale, "live.chooseOne");
   }
 
-  return localDateLabel;
+  return localDateLabels[field.dateFormat ?? "date"];
 }
 
 function isFieldComplete(
@@ -569,13 +584,33 @@ export function SigningLiveShell({
   const latestTextValuesRef = useRef(textValues);
   const [drawnSignatureVersion, setDrawnSignatureVersion] = useState(0);
   const [zoomLevel, setZoomLevel] = useState(DEFAULT_DOCUMENT_ZOOM_LEVEL);
-  const [localDateLabel] = useState(() =>
-    new Intl.DateTimeFormat(dateLocale(locale), {
-      day: "numeric",
-      month: "long",
-      year: "numeric",
-    }).format(new Date()),
+  // What each kind of date field will stamp. A time is kept current while
+  // the signer reads; the stamp itself is the moment they finish.
+  const [signingNow, setSigningNow] = useState(() => Date.now());
+  const showsTime = record.currentSignerFields.some(
+    (field) => field.type === "date" && (field.dateFormat ?? "date") !== "date",
   );
+  const localDateLabels = Object.fromEntries(
+    dateFormats.map((format) => [
+      format,
+      formatSigningDate(
+        signingNow,
+        new Date(signingNow).getTimezoneOffset(),
+        format,
+        locale,
+      ),
+    ]),
+  ) as Record<DateFormat, string>;
+
+  useEffect(() => {
+    if (!showsTime) {
+      return;
+    }
+
+    const timer = window.setInterval(() => setSigningNow(Date.now()), 15_000);
+
+    return () => window.clearInterval(timer);
+  }, [showsTime]);
   const paperGridRef = useRef<HTMLDivElement | null>(null);
   const documentPanGestureRef = useRef<DocumentPanGesture | null>(null);
 
@@ -666,7 +701,8 @@ export function SigningLiveShell({
     hasInvalidNumber(field, textValues),
   ).length;
   const tooLongFields = record.currentSignerFields.filter(
-    (field) => field.type === "text" && tooLongAnswers[field.id] !== undefined,
+    (field) =>
+      isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined,
   );
   const canFinish =
     remainingFields === 0 &&
@@ -674,7 +710,7 @@ export function SigningLiveShell({
     tooLongFields.length === 0;
   const isInvalidEntry = (field: SigningCurrentField) =>
     hasInvalidNumber(field, textValues) ||
-    (field.type === "text" && tooLongAnswers[field.id] !== undefined);
+    (isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined);
   const requiredFieldCount = countAnswerableFields(
     record.currentSignerFields,
     (field) => field.required,
@@ -692,7 +728,7 @@ export function SigningLiveShell({
 
     const changed = record.currentSignerFields.filter(
       (field) =>
-        field.type === "text" &&
+        isTypedAnswerField(field) &&
         (textValues[field.id] ?? "").trim() !==
           (checkedAnswersRef.current[field.id] ?? ""),
     );
@@ -1228,12 +1264,13 @@ export function SigningLiveShell({
                               checkboxValue={Boolean(checkboxValues[field.id])}
                               field={field}
                               key={field.id}
-                              localDateLabel={localDateLabel}
+                              localDateLabels={localDateLabels}
                               isInvalid={isInvalidEntry(field)}
                               tooLongMessage={
                                 tooLongAnswers[field.id] !== undefined
                                   ? describeTooLongAnswer(
                                       tooLongAnswers[field.id]!,
+                                      locale,
                                     )
                                   : null
                               }
@@ -1329,9 +1366,10 @@ export function SigningLiveShell({
                     key={field.id}
                     role="alert"
                   >
-                    A text box on page {field.page} is full: shorten your answer
-                    to {tooLongAnswers[field.id]} characters or fewer so all of
-                    it fits on the document.
+                    A {field.type === "number" ? "number" : "text"} box on page{" "}
+                    {field.page} is full: shorten your answer to{" "}
+                    {tooLongAnswers[field.id]} characters or fewer so all of it
+                    fits on the document.
                   </p>
                 ))}
                 <div
@@ -1396,7 +1434,7 @@ export function SigningLiveShell({
                       record.currentSignerFields,
                       {
                         ...enteredValues,
-                        localDateLabel,
+                        localDateLabels,
                         locale,
                         signerName: record.signer.name,
                       },
@@ -1693,6 +1731,7 @@ export function SigningLiveShell({
               autoFocus
               className="min-h-28"
               id="signing-decline-reason"
+              maxLength={MAX_DECLINE_REASON_LENGTH}
               name="signing-decline-reason"
               onChange={(event) => setDeclineReason(event.target.value)}
               placeholder={t(locale, "declineDialog.reasonPlaceholder")}
@@ -1801,7 +1840,7 @@ function CurrentSignerField({
   checkboxValue,
   field,
   isInvalid,
-  localDateLabel,
+  localDateLabels,
   locale,
   onCheckboxChange,
   onSignatureClick,
@@ -1815,7 +1854,7 @@ function CurrentSignerField({
   field: SigningCurrentField;
   /** True for a number field holding something that is not a number. */
   isInvalid: boolean;
-  localDateLabel: string;
+  localDateLabels: Record<DateFormat, string>;
   locale: SignerLocale;
   onCheckboxChange: (checked: boolean) => void;
   onSignatureClick: () => void;
@@ -1829,13 +1868,12 @@ function CurrentSignerField({
 }) {
   const frame = getFieldFrame(field);
   const showInlineLabel = shouldShowInlineFieldLabel(field);
-  const showInlineValue = shouldShowInlineFieldValue(field);
 
   if (field.type === "signature" || field.type === "initials") {
     return (
       <button
         aria-label={getSummaryLabel(field, locale)}
-        className={`absolute z-2 overflow-hidden rounded-[0.375rem] border-2 border-(--accent) text-(--accent-ink) transition ${
+        className={`field-box absolute z-2 overflow-hidden rounded-[0.375rem] border-2 border-(--accent) text-(--accent-ink) transition ${
           signatureEntry?.value
             ? "bg-[rgb(var(--accent-rgb)/0.10)]"
             : "bg-[rgb(var(--accent-rgb)/0.07)] hover:bg-[rgb(var(--accent-rgb)/0.16)]"
@@ -1862,27 +1900,25 @@ function CurrentSignerField({
                 unoptimized
               />
             </span>
-          ) : signatureEntry?.value && showInlineValue ? (
-            <span
-              className="block max-w-full truncate px-1 text-sm"
+          ) : signatureEntry?.value ? (
+            <FittedFieldText
+              className="block max-w-full truncate px-1"
+              maxPixels={signatureEntry.inputMethod === "typed" ? 17 : 14}
               style={{
                 fontFamily:
                   signatureEntry.inputMethod === "typed"
                     ? typedSignatureFont
                     : undefined,
-                fontSize:
-                  signatureEntry.inputMethod === "typed"
-                    ? "1.05rem"
-                    : undefined,
               }}
-            >
-              {signatureEntry.value}
-            </span>
-          ) : showInlineLabel ? (
-            <span className="block max-w-full truncate px-1 text-xs font-bold">
-              {getCanvasFieldLabel(field, locale)}
-            </span>
-          ) : null}
+              text={signatureEntry.value}
+            />
+          ) : (
+            <FittedFieldText
+              className="block max-w-full truncate px-1 font-bold"
+              maxPixels={12}
+              text={getCanvasFieldLabel(field, locale)}
+            />
+          )}
         </span>
       </button>
     );
@@ -1890,17 +1926,24 @@ function CurrentSignerField({
 
   // Filled in for the signer: the day they sign, or their name.
   if (field.type === "date" || field.type === "name") {
+    const value =
+      field.type === "date"
+        ? localDateLabels[field.dateFormat ?? "date"]
+        : signerName;
+
+    // One line, made smaller if need be, as the signed PDF stamps it.
     return (
       <div
-        className="absolute z-2 overflow-hidden rounded-[0.375rem] border border-(--border-strong) bg-white/92 text-sm text-(--fg)"
+        className="field-box absolute z-2 overflow-hidden rounded-[0.375rem] border border-(--border-strong) bg-white/92 text-(--fg)"
         data-signing-field="true"
         style={frame}
       >
-        {showInlineValue ? (
-          <p className="flex h-full items-center truncate px-2 text-[12px] font-semibold">
-            {field.type === "date" ? localDateLabel : signerName}
-          </p>
-        ) : null}
+        <FittedFieldText
+          as="p"
+          className="flex h-full items-center justify-center px-1.5 font-semibold whitespace-nowrap"
+          maxPixels={12}
+          text={value}
+        />
       </div>
     );
   }
@@ -1941,7 +1984,10 @@ function CurrentSignerField({
         }`}
         data-signing-field="true"
         style={frame}
-        title={isInvalid ? t(locale, "error.numberEntry") : undefined}
+        title={
+          tooLongMessage ??
+          (isInvalid ? t(locale, "error.numberEntry") : undefined)
+        }
       >
         <input
           aria-invalid={isInvalid ? true : undefined}
@@ -2061,8 +2107,6 @@ function VisibleFieldStamp({
   locale: SignerLocale;
 }) {
   const frame = getFieldFrame(field);
-  const showInlineLabel = shouldShowInlineFieldLabel(field);
-  const showInlineValue = shouldShowInlineFieldValue(field);
 
   if (field.type === "radio") {
     return (
@@ -2137,42 +2181,43 @@ function VisibleFieldStamp({
     );
   }
 
+  const visibleValue = getVisibleFieldValue(field, locale);
+  const isTypedSignature =
+    field.inputMethod === "typed" &&
+    (field.type === "signature" || field.type === "initials");
+
   return (
     <div
-      className="pointer-events-none absolute z-1 overflow-hidden rounded-[0.375rem] border border-(--border-strong) bg-[rgba(28,29,43,0.03)] text-(--secondary)"
+      className="field-box pointer-events-none absolute z-1 overflow-hidden rounded-[0.375rem] border border-(--border-strong) bg-[rgba(28,29,43,0.03)] text-(--secondary)"
       data-signing-field="true"
       style={frame}
     >
       <div className="flex h-full w-full items-center overflow-hidden px-1">
-        {showInlineValue ? (
-          <p
-            className={`truncate ${
-              showInlineLabel ? "text-[12px]" : "w-full text-center text-[11px]"
-            } font-medium`}
-            style={{
-              fontFamily:
-                field.inputMethod === "typed" &&
-                (field.type === "signature" || field.type === "initials")
-                  ? typedSignatureFont
-                  : undefined,
-              fontSize:
-                field.inputMethod === "typed" &&
-                (field.type === "signature" || field.type === "initials")
-                  ? "1rem"
-                  : undefined,
-            }}
-          >
-            {getVisibleFieldValue(field, locale)}
-          </p>
-        ) : showInlineLabel ? (
-          <p className="w-full truncate text-center text-[11px] font-semibold text-(--tertiary)">
-            {getCanvasFieldLabel(field, locale)}
-          </p>
-        ) : null}
+        {/* Centred like the signed PDF stamps them. */}
+        <FittedFieldText
+          as="p"
+          className={`truncate font-medium ${
+            field.type === "date" || field.type === "name" || isTypedSignature
+              ? "w-full text-center"
+              : ""
+          }`}
+          maxPixels={isTypedSignature ? 16 : 12}
+          style={{
+            fontFamily: isTypedSignature ? typedSignatureFont : undefined,
+          }}
+          text={visibleValue}
+        />
       </div>
     </div>
   );
 }
+
+const signatureModeTabsPrimitives: SignatureModeTabsPrimitives = {
+  Content: TabsContent,
+  List: TabsList,
+  Root: Tabs,
+  Trigger: TabsTrigger,
+};
 
 function SignatureModal({
   existingEntry,
@@ -2254,90 +2299,79 @@ function SignatureModal({
       )}
       onClose={onClose}
     >
-      <Tabs
-        className="gap-4"
-        onValueChange={(value) => onModeChange(value as "typed" | "drawn")}
-        value={signatureMode}
-      >
-        <TabsList className="segmented flex h-auto w-full p-1 group-data-horizontal/tabs:h-auto">
-          <TabsTrigger
-            className="segmented-item h-auto min-h-10 flex-1 data-active:bg-white data-active:text-(--fg) data-active:shadow-[0_1px_3px_rgba(28,29,43,0.12)] after:hidden"
-            value="typed"
-          >
-            {t(locale, "modal.typeTab")}
-          </TabsTrigger>
-          <TabsTrigger
-            className="segmented-item h-auto min-h-10 flex-1 data-active:bg-white data-active:text-(--fg) data-active:shadow-[0_1px_3px_rgba(28,29,43,0.12)] after:hidden"
-            value="drawn"
-          >
-            {t(locale, "modal.drawTab")}
-          </TabsTrigger>
-        </TabsList>
-      </Tabs>
-
-      {signatureMode === "typed" ? (
-        <div className="space-y-4">
-          <label className="grid gap-1.5">
-            <span className="text-[0.8125rem] font-semibold text-(--secondary)">
-              {fieldType === "initials"
-                ? t(locale, "modal.typeInitials")
-                : t(locale, "modal.typeSignature")}
-            </span>
-            <input
-              autoFocus
-              className="field-input"
-              id={`signature-modal-${fieldType}`}
-              maxLength={fieldType === "initials" ? 4 : 80}
-              name={`signature-modal-${fieldType}`}
-              onChange={(event) =>
-                handleTypedSignatureValueChange(event.target.value)
-              }
-              placeholder={typedPlaceholder}
-              value={typedSignatureValue}
+      <SignatureModeTabs
+        labels={{
+          drawn: t(locale, "modal.drawTab"),
+          typed: t(locale, "modal.typeTab"),
+        }}
+        drawnPanel={
+          <>
+            <SignatureDrawCanvas
+              emptyMessage={drawPreviewMessage}
+              // The canvas unmounts while the Type tab is shown, so it is seeded
+              // from the drawing that Apply would use, never a stale one.
+              initialDataUrl={drawnSignatureDataUrl}
+              key={drawnSignatureVersion}
+              locale={locale}
+              onChange={setDrawnSignatureDataUrl}
             />
-          </label>
+            <div className="mt-2 flex justify-end">
+              <ShellButton
+                className="min-h-10 px-4 text-sm"
+                onClick={() => {
+                  setDrawnSignatureDataUrl(null);
+                  onClearDrawnSignature();
+                }}
+                variant="ghost"
+              >
+                {t(locale, "modal.clear")}
+              </ShellButton>
+            </div>
+          </>
+        }
+        mode={signatureMode}
+        onModeChange={onModeChange}
+        primitives={signatureModeTabsPrimitives}
+        typedPanel={
+          <>
+            <label className="grid gap-1.5">
+              <span className="text-[0.8125rem] font-semibold text-(--secondary)">
+                {fieldType === "initials"
+                  ? t(locale, "modal.typeInitials")
+                  : t(locale, "modal.typeSignature")}
+              </span>
+              <input
+                autoFocus
+                className="field-input"
+                id={`signature-modal-${fieldType}`}
+                maxLength={fieldType === "initials" ? 4 : 80}
+                name={`signature-modal-${fieldType}`}
+                onChange={(event) =>
+                  handleTypedSignatureValueChange(event.target.value)
+                }
+                placeholder={typedPlaceholder}
+                value={typedSignatureValue}
+              />
+            </label>
 
-          <div className="well px-6 py-8 text-center">
-            <p
-              className={`text-[40px] leading-none sm:text-[52px] ${
-                normalizedTypedSignatureValue
-                  ? "text-(--fg)"
-                  : "text-(--placeholder)"
-              }`}
-              style={{ fontFamily: typedSignatureFont }}
-            >
-              {normalizedTypedSignatureValue || typedPlaceholder}
-            </p>
-            <p className="mt-4 text-xs font-medium text-(--tertiary)">
-              {t(locale, "modal.rendered")}
-            </p>
-          </div>
-        </div>
-      ) : (
-        <div className="well p-3">
-          <SignatureDrawCanvas
-            emptyMessage={drawPreviewMessage}
-            // The canvas unmounts while the Type tab is shown, so it is seeded
-            // from the drawing that Apply would use, never a stale one.
-            initialDataUrl={drawnSignatureDataUrl}
-            key={drawnSignatureVersion}
-            locale={locale}
-            onChange={setDrawnSignatureDataUrl}
-          />
-          <div className="mt-2 flex justify-end">
-            <ShellButton
-              className="min-h-10 px-4 text-sm"
-              onClick={() => {
-                setDrawnSignatureDataUrl(null);
-                onClearDrawnSignature();
-              }}
-              variant="ghost"
-            >
-              {t(locale, "modal.clear")}
-            </ShellButton>
-          </div>
-        </div>
-      )}
+            <div className="well px-6 py-8 text-center">
+              <p
+                className={`text-[40px] leading-none sm:text-[52px] ${
+                  normalizedTypedSignatureValue
+                    ? "text-(--fg)"
+                    : "text-(--placeholder)"
+                }`}
+                style={{ fontFamily: typedSignatureFont }}
+              >
+                {normalizedTypedSignatureValue || typedPlaceholder}
+              </p>
+              <p className="mt-4 text-xs font-medium text-(--tertiary)">
+                {t(locale, "modal.rendered")}
+              </p>
+            </div>
+          </>
+        }
+      />
 
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <ShellButton onClick={onClose} variant="secondary">

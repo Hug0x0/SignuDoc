@@ -3,7 +3,8 @@ import { t, type SignerLocale } from "./i18n.ts";
 export type AccountVerificationFailure =
   | { code: "account_credentials_invalid"; attemptsLeft: number }
   | { code: "account_locked"; maxAttempts: number }
-  | { code: "account_identity_unconfirmed" };
+  | { code: "account_identity_unconfirmed" }
+  | { code: "account_name_mismatch" };
 
 /** Stable codes retain recovery guidance; unrecognized failures never render server prose. */
 export function verificationErrorMessage(
@@ -32,6 +33,8 @@ export function verificationErrorMessage(
     const failure = payload as Record<string, unknown>;
     if (failure.code === "account_identity_unconfirmed")
       return t(locale, "error.credentials.identityNotConfirmed");
+    if (failure.code === "account_name_mismatch")
+      return t(locale, "error.credentials.signerNameMismatch");
     if (
       failure.code === "account_locked" &&
       typeof failure.maxAttempts === "number" &&

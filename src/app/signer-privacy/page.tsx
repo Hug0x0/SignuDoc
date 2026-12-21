@@ -4,8 +4,27 @@ import { connection } from "next/server";
 
 import { PublicDocumentShell } from "@/components/layout/public-document-shell";
 import { SIGNER_LANGUAGES, t, type SignerLocale } from "@/lib/i18n";
-import { getSettings } from "@/lib/settings";
 import { STALE_DRAFT_RETENTION_DAYS } from "@/lib/retention";
+import { ServiceConfigurationError } from "@/lib/services/service-config";
+import {
+  getSettings,
+  resolveSettings,
+  type ResolvedSettings,
+} from "@/lib/settings";
+import { resolveSignerPrivacyPage } from "@/lib/signer-privacy";
+import { isHostedMode } from "@/lib/utils/env";
+
+async function loadSignerPrivacySettings(): Promise<ResolvedSettings> {
+  try {
+    return await getSettings();
+  } catch (error) {
+    if (error instanceof ServiceConfigurationError) {
+      return resolveSettings(null);
+    }
+
+    throw error;
+  }
+}
 
 // A GDPR Article 13 notice for signers, built from the install's settings.
 // Shown in the footer when the organization has not linked its own privacy
@@ -28,24 +47,35 @@ export async function generateMetadata(props: PrivacyProps): Promise<Metadata> {
 export default async function SignerPrivacyPage(props: PrivacyProps) {
   await connection();
 
-  const settings = await getSettings();
-
-  if (settings.hosted) {
+  if (isHostedMode()) {
     redirect("/privacy");
   }
 
-  if (settings.privacyUrl) {
-    redirect(settings.privacyUrl);
+  const settings = await loadSignerPrivacySettings();
+  const resolved = resolveSignerPrivacyPage(settings);
+
+  if (resolved.kind === "redirect") {
+    redirect(resolved.destination);
   }
 
+  const { notice } = resolved;
   const locale = await privacyLocale(props);
   const organization =
     settings.organizationName?.trim() ||
     t(locale, "privacy.fallbackOrganization");
-  const contact = settings.supportAddress;
+  const contact = notice.contact;
   const retention = settings.retentionDays
     ? t(locale, "privacy.retention.days", { days: settings.retentionDays })
     : t(locale, "privacy.retention.untilDeleted");
+  const { hosting, storage } = notice.deployment;
+  const recipientsKey =
+    hosting === "vercel"
+      ? storage === "blob"
+        ? "privacy.recipients.vercelBlob"
+        : "privacy.recipients.vercelStorage"
+      : storage === "blob"
+        ? "privacy.recipients.selfHostedBlob"
+        : "privacy.recipients.selfHostedLocal";
 
   return (
     <PublicDocumentShell
@@ -63,8 +93,8 @@ export default async function SignerPrivacyPage(props: PrivacyProps) {
           {contact ? (
             <>
               {t(locale, "privacy.responsible.contactLead")}{" "}
-              <a className="underline" href={`mailto:${contact}`}>
-                {contact}
+              <a className="underline" href={contact.href}>
+                {contact.address}
               </a>
               {t(locale, "privacy.responsible.contactTail")}
             </>
@@ -97,7 +127,7 @@ export default async function SignerPrivacyPage(props: PrivacyProps) {
         <h2 className="text-xl font-extrabold tracking-[-0.02em] text-(--fg)">
           {t(locale, "privacy.recipients.heading")}
         </h2>
-        <p>{t(locale, "privacy.recipients.body", { organization })}</p>
+        <p>{t(locale, recipientsKey, { organization })}</p>
       </section>
 
       <section className="space-y-3">

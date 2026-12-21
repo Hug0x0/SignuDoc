@@ -149,6 +149,8 @@ export const ptBR: Partial<Record<SignerMessageKey, Message>> = {
     "Sua conta não pode assinar este documento agora: um administrador precisa confirmar sua identidade, e seu endereço de e-mail precisa estar confirmado. Fale com o remetente ou com um administrador.",
   "error.credentials.locked":
     "Esta conta está bloqueada para assinatura após {attempts} senhas incorretas. Peça a um administrador para desbloqueá-la.",
+  "error.credentials.signerNameMismatch":
+    "Este link de assinatura foi enviado com um nome diferente do nome confirmado da sua conta. As assinaturas Part 11 são feitas no nome confirmado, então este convite não pode ser assinado. Peça ao remetente que anule este envelope informando um motivo e envie um novo no seu nome confirmado.",
   "error.credentials.wrongMany":
     "O endereço de e-mail ou a senha não estão corretos. Restam {count} tentativas antes de a conta ser bloqueada para assinatura.",
   "error.credentials.wrongOne":
@@ -293,6 +295,13 @@ export const ptBR: Partial<Record<SignerMessageKey, Message>> = {
   "email.invitation.subject": "{sender} pediu sua assinatura em “{title}”",
   "email.newestLink":
     "Se você receber um link de convite ou de lembrete mais recente, use o mais novo.",
+  "approval.part11Account":
+    "Você precisará informar o e-mail e a senha da sua própria conta {product} para aprovar.",
+  "email.part11Account":
+    "Você precisará informar o e-mail e a senha da sua própria conta {product} para assinar.",
+  "email.sharedAddressLine":
+    "Este link é somente para {name}. Qualquer outra pessoa que compartilhe este endereço de e-mail recebe o próprio link.",
+  "email.subjectForSigner": "Para {name}: {subject}",
   "email.noAccount": "Você não precisa de uma conta {product} para assinar.",
   "email.reminder.auto.intro":
     "{sender} ainda está aguardando sua assinatura em “{title}”, enviado pelo {product}.",
@@ -351,6 +360,9 @@ export const ptBR: Partial<Record<SignerMessageKey, Message>> = {
   "live.assignedFields": "Campos atribuídos",
   "live.canvasClearedMany": "Área de desenho limpa {count} vezes",
   "live.canvasClearedOne": "Área de desenho limpa uma vez",
+  "live.answerTooLong":
+    "Esta resposta é longa demais para caber no seu campo no documento. Reduza-a para {max} caracteres ou menos.",
+  "live.tickTheBox": "Marque a caixa",
   "live.checked": "Marcado",
   "live.chooseOne": "Escolha uma opção",
   "live.currentSigner": "Signatário atual",
@@ -441,8 +453,14 @@ export const ptBR: Partial<Record<SignerMessageKey, Message>> = {
   "privacy.fallbackOrganization": "A organização que opera este site",
   "privacy.intro":
     "{organization} usa este site para enviar documentos para assinatura eletrônica. Este aviso informa o que é coletado sobre você quando você assina, por que, e o que você pode fazer a respeito.",
-  "privacy.recipients.body":
+  "privacy.recipients.vercelBlob":
     "As outras partes do documento veem seu nome, e-mail e assinatura. Os serviços que operam este site tratam esses dados para {organization}: o provedor de hospedagem (Vercel), o provedor de banco de dados (como a Neon), o armazenamento de arquivos (Vercel Blob) e o provedor de e-mail (Resend). Alguns estão sediados nos Estados Unidos; quando as informações saem do Espaço Econômico Europeu, elas são protegidas pelo EU-US Data Privacy Framework ou por cláusulas contratuais padrão.",
+  "privacy.recipients.vercelStorage":
+    "As outras partes do documento veem seu nome, e-mail e assinatura. Os serviços que operam este site tratam esses dados para {organization}: o provedor de hospedagem (Vercel), o provedor de banco de dados (como a Neon), o armazenamento de arquivos configurado para o site e o provedor de e-mail (Resend). Alguns estão sediados nos Estados Unidos; quando as informações saem do Espaço Econômico Europeu, elas são protegidas pelo EU-US Data Privacy Framework ou por cláusulas contratuais padrão.",
+  "privacy.recipients.selfHostedBlob":
+    "As outras partes do documento veem seu nome, e-mail e assinatura. {organization} hospeda este site junto com seu banco de dados. Os provedores de hospedagem ou de banco de dados que ela usa, o armazenamento de arquivos (Vercel Blob) e o provedor de e-mail (Resend) tratam suas informações em nome dela. Alguns estão sediados nos Estados Unidos; quando as informações saem do Espaço Econômico Europeu, elas são protegidas pelo EU-US Data Privacy Framework ou por cláusulas contratuais padrão.",
+  "privacy.recipients.selfHostedLocal":
+    "As outras partes do documento veem seu nome, e-mail e assinatura. {organization} hospeda este site e guarda os documentos em seu próprio armazenamento, junto com seu banco de dados. Os provedores de hospedagem ou de banco de dados que ela usa, e o provedor de e-mail (Resend) quando e-mails são enviados, tratam suas informações em nome dela. Se algum desses serviços estiver sediado nos Estados Unidos e as informações saírem do Espaço Econômico Europeu, elas são protegidas pelo EU-US Data Privacy Framework ou por cláusulas contratuais padrão.",
   "privacy.recipients.heading": "Quem mais trata esses dados",
   "privacy.responsible.body":
     "{organization} é responsável pelas suas informações (o “controlador”).",
@@ -469,7 +487,7 @@ export const ptBR: Partial<Record<SignerMessageKey, Message>> = {
   "providerProblem.failed":
     "{provider} não conseguiu concluir sua assinatura. Nada foi assinado. Tente novamente ou peça ajuda ao remetente.",
   "providerProblem.name":
-    "O certificado com o qual você assinou em {provider} não está no nome para o qual este documento foi enviado. Nada foi assinado. Se o nome estiver errado, peça ao remetente para enviar o documento novamente com o nome que consta no seu certificado.",
+    "O certificado com o qual você assinou em {provider} não está no nome para o qual este documento foi enviado. Nada foi assinado. Se o seu nome foi digitado errado, peça ao remetente para corrigi-lo para o nome que consta no seu certificado. Ele pode alterá-lo neste documento, e você receberá um novo link de assinatura.",
   "state.alreadySigned.description":
     "Você já assinou ou aprovou este documento. Nenhuma outra ação é necessária.",
   "state.alreadySigned.title": "Você já concluiu",
