@@ -237,6 +237,7 @@ export type ChoiceFieldProblem = {
     | "checkbox_group_size"
     | "dropdown_options"
     | "execution_choice_options"
+    | "execution_choice_signature"
     | "radio_group_size";
   signerId: string;
 };
@@ -339,6 +340,8 @@ export function describeChoiceFieldProblem(
       return `A checkbox group for ${signerName} asks for more ticked boxes than it has. Add boxes, or lower the number.`;
     case "execution_choice_options":
       return `A choice of signing blocks for ${signerName} has only one block. Add fields to another block, or remove the choice.`;
+    case "execution_choice_signature":
+      return `A signing block for ${signerName} has no Signature field, so choosing it would leave nothing to sign. Add a Signature field to every block, or one outside the blocks.`;
   }
 }
 
@@ -532,6 +535,8 @@ type ExecutionChoiceField = {
   executionChoiceId?: string | null;
   executionOption?: string | null;
   signerId: string;
+  /** The field type, where known: setup checks look for Signature fields. */
+  type?: string;
 };
 
 export type ExecutionChoice = {
@@ -676,7 +681,7 @@ export function describeExecutionChoiceProblem(
 }
 
 export type ExecutionChoiceSetupProblem = {
-  kind: "execution_choice_options";
+  kind: "execution_choice_options" | "execution_choice_signature";
   signerId: string;
 };
 
@@ -687,9 +692,48 @@ export type ExecutionChoiceSetupProblem = {
 export function findExecutionChoiceProblem(
   fields: readonly ExecutionChoiceField[],
 ): ExecutionChoiceSetupProblem | null {
-  for (const choice of listExecutionChoices(fields)) {
+  const choices = listExecutionChoices(fields);
+
+  for (const choice of choices) {
     if (choice.options.length < MIN_EXECUTION_OPTIONS) {
       return { kind: "execution_choice_options", signerId: choice.signerId };
+    }
+  }
+
+  // Whatever blocks a signer chooses, a Signature field must be left for
+  // them to sign. One outside every choice always is. Otherwise some choice
+  // must hold a Signature field in each of its blocks: if every choice has
+  // a block without one, choosing those blocks leaves nothing to sign.
+  const signerIds = new Set(choices.map((choice) => choice.signerId));
+
+  for (const signerId of signerIds) {
+    const signatures = fields.filter(
+      (field) => field.signerId === signerId && field.type === "signature",
+    );
+
+    // A signer with no Signature field at all is refused by the check that
+    // every signer has one.
+    if (
+      signatures.length === 0 ||
+      signatures.some((field) => !field.executionChoiceId)
+    ) {
+      continue;
+    }
+
+    const alwaysSigned = choices.some(
+      (choice) =>
+        choice.signerId === signerId &&
+        choice.options.every((option) =>
+          signatures.some(
+            (field) =>
+              field.executionChoiceId === choice.choiceId &&
+              field.executionOption === option,
+          ),
+        ),
+    );
+
+    if (!alwaysSigned) {
+      return { kind: "execution_choice_signature", signerId };
     }
   }
 

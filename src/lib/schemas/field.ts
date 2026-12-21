@@ -524,6 +524,9 @@ export const signingFieldSubmissionSchema = z.union([
 export const signingSubmissionSchema = z.object({
   clientTimezoneOffsetMinutes: z.number().int().min(-840).max(840),
   // The signing block chosen in each of the signer's execution choices.
+  // Not capped here: preparing and sending cap no choices either, so a cap
+  // would refuse envelopes that went out. Like `fields`, it is bounded by
+  // the request size, and the server refuses unknown or repeated choices.
   executionChoices: z
     .array(
       z.object({
@@ -531,7 +534,6 @@ export const signingSubmissionSchema = z.object({
         option: z.string().trim().min(1).max(MAX_EXECUTION_OPTION_LENGTH),
       }),
     )
-    .max(100)
     .optional(),
   fields: z.array(signingFieldSubmissionSchema),
   rememberSignatureFieldId: idSchema.optional(),

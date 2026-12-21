@@ -140,6 +140,18 @@ test("an execution choice is saved with its blocks, and sending waits until it h
     /signing blocks for Acme Pty Ltd has only one block/,
   );
 
+  // A block with no Signature field, and none outside the blocks, would
+  // let the signer finish without signing.
+  await save([
+    headSignature,
+    block("Sole director", 0.1),
+    block("Individual", 0.2, "name"),
+  ]);
+  assert.match(
+    (await review())?.disabledReason ?? "",
+    /signing block for Acme Pty Ltd has no Signature field/,
+  );
+
   await save([
     headSignature,
     block("Sole director", 0.1),

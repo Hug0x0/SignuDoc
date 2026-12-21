@@ -360,7 +360,13 @@ export async function prepareSignerRevision(
           box.top,
         ];
 
-        if (field.type === "signature" && !signaturePlaced) {
+        // The visible signature goes on a box the signer signed: an N/A
+        // box of a block they did not choose is only stamped.
+        if (
+          field.type === "signature" &&
+          !placedField.notApplicable &&
+          !signaturePlaced
+        ) {
           signaturePlaced = true;
           placeSignature({
             appearance: embedded.ref,

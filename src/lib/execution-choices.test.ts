@@ -334,3 +334,66 @@ test("a submission names the block chosen in each choice", () => {
     false,
   );
 });
+
+test("every block a signer can choose leaves them a Signature field", () => {
+  const nameOnly = blockField("Individual", "execution", { type: "name" });
+
+  // A block with only a name field, and no Signature field anywhere else.
+  assert.deepEqual(
+    findChoiceFieldProblem([blockField("Sole director"), nameOnly]),
+    { kind: "execution_choice_signature", signerId },
+  );
+  // A Signature field outside the blocks is always left to sign.
+  assert.equal(
+    findChoiceFieldProblem([
+      blockField("Sole director"),
+      nameOnly,
+      { required: true, signerId, type: "signature" },
+    ]),
+    null,
+  );
+  // One choice signed in every block is enough, whatever another holds.
+  assert.equal(
+    findChoiceFieldProblem([
+      blockField("Sole director"),
+      blockField("Two directors"),
+      blockField("Witnessed", "witness", { type: "name" }),
+      blockField("Not witnessed", "witness", { type: "date" }),
+    ]),
+    null,
+  );
+  // Two choices that each have a block without a signature: choosing both
+  // of those leaves nothing to sign.
+  assert.deepEqual(
+    findChoiceFieldProblem([
+      blockField("Sole director"),
+      blockField("Individual", "execution", { type: "name" }),
+      blockField("Witnessed", "witness"),
+      blockField("Not witnessed", "witness", { type: "date" }),
+    ]),
+    { kind: "execution_choice_signature", signerId },
+  );
+  assert.match(
+    describeChoiceFieldProblem(
+      { kind: "execution_choice_signature", signerId },
+      "Acme Pty Ltd",
+    ),
+    /no Signature field/,
+  );
+});
+
+test("a submission may name as many choices as the document holds", () => {
+  const executionChoices = Array.from({ length: 150 }, (_, index) => ({
+    choiceId: `choice-${String(index)}`,
+    option: "Sole director",
+  }));
+
+  assert.equal(
+    signingSubmissionSchema.safeParse({
+      clientTimezoneOffsetMinutes: 0,
+      executionChoices,
+      fields: [],
+    }).success,
+    true,
+  );
+});

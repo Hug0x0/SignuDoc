@@ -13,7 +13,14 @@ import path from "node:path";
 import test from "node:test";
 import { promisify } from "node:util";
 
-import { PDFDocument, PDFName, StandardFonts } from "pdf-lib";
+import {
+  PDFArray,
+  PDFDict,
+  PDFDocument,
+  PDFName,
+  PDFNumber,
+  StandardFonts,
+} from "pdf-lib";
 
 import type { FieldRecord } from "../schemas/field.ts";
 import {
@@ -596,4 +603,60 @@ test("an RSA-PSS signature is checked only with a mask it says it uses", async (
 
 test("the signature slot fits a chain and a timestamp", () => {
   assert.ok(SIGNER_SIGNATURE_BYTES >= 16_384);
+});
+
+test("the visible signature goes on the chosen block, not on an N/A box before it (issue #356)", async () => {
+  const revisionZero = await prepareRevisionZero(await makeSource());
+  const prepared = await prepareSignerRevision(revisionZero, {
+    fields: [
+      // The block not chosen comes first on the page.
+      field({
+        executionChoiceId: "execution",
+        executionOption: "Sole director",
+        id: "not-chosen",
+        notApplicable: true,
+        type: "signature",
+        y: 0.1,
+      }),
+      field({
+        executionChoiceId: "execution",
+        executionOption: "Two directors",
+        id: "chosen",
+        inputMethod: "typed",
+        type: "signature",
+        value: "Alice Example",
+        y: 0.7,
+      }),
+    ],
+    images: new Map(),
+    pages: [],
+    signature: {
+      fieldName: "Alice Example (signer 1)",
+      name: "Alice Example",
+      signingTime: new Date(),
+    },
+  });
+  const document = await PDFDocument.load(prepared.bytes, {
+    updateMetadata: false,
+  });
+  const widgets = document
+    .getPage(0)
+    .node.Annots()
+    ?.asArray()
+    .map((ref) => document.context.lookup(ref))
+    .filter(
+      (annotation) =>
+        annotation instanceof PDFDict &&
+        annotation.get(PDFName.of("FT")) === PDFName.of("Sig"),
+    ) as PDFDict[] | undefined;
+
+  assert.equal(widgets?.length, 1);
+
+  const rect = (widgets![0]!.get(PDFName.of("Rect")) as PDFArray)
+    .asArray()
+    .map((value) => (value as PDFNumber).asNumber());
+
+  // y 0.7 from the top of a 792-point page: well below the middle. The N/A
+  // box, at 0.1, would be near the top.
+  assert.ok(rect[3]! < 792 / 2, `widget top ${String(rect[3])}`);
 });

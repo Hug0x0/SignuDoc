@@ -2636,6 +2636,18 @@ function buildSignerSubmission(
     (field) => !isNotApplicable(field),
   );
 
+  // Sending refuses blocks that could leave a signer nothing to sign; this
+  // holds the line for anything that got past it.
+  if (
+    currentSignerFields.some((field) => field.type === "signature") &&
+    !applicableFields.some((field) => field.type === "signature")
+  ) {
+    throw new SigningMutationError(
+      "The signing block you chose has no signature. Choose a block you sign in, or ask the sender to correct the document.",
+      400,
+    );
+  }
+
   // Names this submission's drawn signatures apart from any other's.
   const submissionId = randomUUID();
   const drawnSignatureUploads: Array<{

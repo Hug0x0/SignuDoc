@@ -267,6 +267,9 @@ Certificate of Completion record the block chosen.
   and 10 blocks, and the buttons or boxes of a radio or checkbox group are
   all in the same block. A choice with a single block is kept in a draft but
   refused when sending.
+- Whatever blocks are chosen, a Signature field must be left to sign. Unless
+  the signer has one outside every choice, each block of at least one of
+  their choices must hold a Signature field; otherwise sending is refused.
 - Every block's fields belong to that one signer: a block can hold the
   witness's name or address for the signer to type in, but not another
   person's signature. A witness who signs through SignuDoc is a signer of
