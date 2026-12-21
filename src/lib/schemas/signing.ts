@@ -27,6 +27,12 @@ export const signingUnavailableStateSchema = z.enum([
 const signingFieldBaseSchema = z.object({
   /** What a date field stamps. Left out, the day. */
   dateFormat: z.enum(dateFormats).optional(),
+  /**
+   * The execution choice a field belongs to, and the name of its signing
+   * block. The signer picks one block of each choice.
+   */
+  executionChoiceId: z.string().trim().min(1).optional(),
+  executionOption: z.string().trim().min(1).optional(),
   /** The group a radio button or a checkbox belongs to. */
   groupId: z.string().trim().min(1).optional(),
   height: normalizedSizeSchema,
@@ -54,6 +60,8 @@ export const signingVisibleFieldSchema = signingFieldBaseSchema.extend({
   checked: z.boolean().nullable().optional(),
   imageDataUrl: z.string().trim().min(1).nullable().optional(),
   inputMethod: fieldInputMethodSchema.nullable().optional(),
+  /** A field of a signing block its signer did not choose: shown as N/A. */
+  notApplicable: z.boolean().optional(),
   signerName: nameSchema,
   submittedAt: unixTimestampSchema,
   value: optionalTrimmedString(5000).nullable().optional(),

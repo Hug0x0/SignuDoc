@@ -588,7 +588,15 @@ export async function findTypedValueTooLongForField(
   return null;
 }
 
+/** What a field of a signing block its signer did not choose is stamped with. */
+export const NOT_APPLICABLE_STAMP = "N/A";
+
 export function shouldStampField(field: FieldRecord): boolean {
+  // A field of a signing block the signer did not choose is marked as such.
+  if (field.notApplicable) {
+    return true;
+  }
+
   if (field.type === "checkbox" || field.type === "radio") {
     return typeof field.checked === "boolean";
   }
@@ -771,6 +779,11 @@ async function drawFieldValue(
 ): Promise<void> {
   const rect = normalizedRectToPdfRect(field, geometry);
   const padding = getFieldPadding(rect.widthPt, rect.heightPt);
+
+  if (field.notApplicable) {
+    drawNotApplicable(rect, page, fonts.auditRegular);
+    return;
+  }
 
   switch (field.type) {
     case "signature":
@@ -964,6 +977,34 @@ async function drawFieldValue(
     default:
       return;
   }
+}
+
+/**
+ * "N/A", centred in grey in the field's box, on one line and made smaller
+ * until it fits.
+ */
+function drawNotApplicable(
+  rect: { heightPt: number; widthPt: number; xPt: number; yPt: number },
+  page: PDFPage,
+  face: TextFace,
+): void {
+  const box = getTextFieldBox(rect);
+  const size = Math.max(
+    0.5,
+    Math.min(
+      box.preferredSize,
+      box.maxHeight,
+      box.maxWidth / face.widthOfTextAtSize(NOT_APPLICABLE_STAMP, 1),
+    ),
+  );
+  const width = face.widthOfTextAtSize(NOT_APPLICABLE_STAMP, size);
+
+  face.drawText(page, NOT_APPLICABLE_STAMP, {
+    color: rgb(0.42, 0.42, 0.45),
+    size,
+    x: rect.xPt + Math.max(0, (rect.widthPt - width) / 2),
+    y: rect.yPt + (rect.heightPt - size) / 2 + size * 0.2,
+  });
 }
 
 const MANIFESTATION_MARGIN_PT = 2;
@@ -2040,6 +2081,29 @@ function readStringArray(value: unknown): string[] {
 }
 
 /**
+ * The signing block the signer chose in each of their execution choices,
+ * as the signed event records them.
+ */
+export function readExecutionChoiceOptions(
+  signed: AuditEventRecord | undefined,
+): string[] {
+  const value = signed?.metadata?.executionChoices;
+
+  if (!Array.isArray(value)) {
+    return [];
+  }
+
+  return value.flatMap((choice: unknown) =>
+    typeof choice === "object" &&
+    choice !== null &&
+    "option" in choice &&
+    typeof choice.option === "string"
+      ? [choice.option]
+      : [],
+  );
+}
+
+/**
  * A signature the signer made with their own certificate through the
  * install's signing provider: its level, the provider, and the certificate.
  */
@@ -2258,6 +2322,12 @@ function describeSignerEvidence(
   }
 
   details.push(...describeProviderSignatureEvidence(signed, redacted));
+
+  for (const option of readExecutionChoiceOptions(signed)) {
+    details.push(
+      `Signing block chosen: ${option} (the other blocks are marked N/A)`,
+    );
+  }
 
   if (!redacted && signed?.ipAddress) {
     details.push(
@@ -2636,6 +2706,9 @@ export async function renderFinalizedEnvelopePdf(
     pdfDocument,
     [
       stampedFields.map((field) => field.value),
+      stampedFields.some((field) => field.notApplicable)
+        ? [NOT_APPLICABLE_STAMP]
+        : [],
       [...manifestations.values()],
       input.includeAuditTrail
         ? [
@@ -2717,7 +2790,9 @@ export async function renderFinalizedEnvelopePdf(
       });
 
       const manifestation =
-        field.type === "signature" ? manifestations.get(field.signerId) : null;
+        field.type === "signature" && !field.notApplicable
+          ? manifestations.get(field.signerId)
+          : null;
 
       if (manifestation) {
         pageContext.targets.push({ field, rect, text: manifestation });

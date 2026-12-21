@@ -115,7 +115,9 @@ import {
 import {
   describeCheckboxGroupProblem,
   describeEntryProblem,
+  describeExecutionChoiceProblem,
   judgeCheckboxGroups,
+  judgeExecutionChoices,
   judgeRadioGroups,
   type SelectionRule,
 } from "./field-choices.ts";
@@ -157,6 +159,8 @@ type FieldPersistenceUpdate = {
   fieldId: string;
   imageKey: string | null;
   inputMethod: "auto" | "drawn" | "typed" | null;
+  /** A field of a signing block the signer did not choose. */
+  notApplicable?: boolean;
   submittedAt: number | null;
   value: string | null;
 };
@@ -216,7 +220,10 @@ type SigningFieldRow = {
   createdAt: number;
   dateFormat: DateFormat | null;
   envelopeId: string;
+  executionChoiceId: string | null;
+  executionOption: string | null;
   groupId: string | null;
+  notApplicable: boolean;
   selectionCount: number | null;
   selectionRule: SelectionRule | null;
   height: number;
@@ -571,7 +578,10 @@ function mapFieldRow(row: SigningFieldRow) {
     createdAt: row.createdAt,
     envelopeId: row.envelopeId,
     dateFormat: row.dateFormat ?? undefined,
+    executionChoiceId: row.executionChoiceId ?? undefined,
+    executionOption: row.executionOption ?? undefined,
     groupId: row.groupId ?? undefined,
+    notApplicable: row.notApplicable,
     selectionCount: row.selectionCount ?? undefined,
     selectionRule: row.selectionRule ?? undefined,
     height: row.height,
@@ -754,6 +764,9 @@ async function listFieldRows(
         group_id AS "groupId",
         selection_rule AS "selectionRule",
         selection_count AS "selectionCount",
+        execution_choice_id AS "executionChoiceId",
+        execution_option AS "executionOption",
+        not_applicable AS "notApplicable",
         date_format AS "dateFormat",
         submitted_at AS "submittedAt",
         created_at AS "createdAt",
@@ -1127,6 +1140,8 @@ function buildSignedAuditEvent(input: {
   authMethods: readonly SignerCheckMethod[];
   embedded?: { apiKeyName: string | null; origin: string | null } | null;
   envelopeId: string;
+  /** The signing block the signer chose in each of their execution choices. */
+  executionChoices?: ReadonlyArray<{ choiceId: string; option: string }>;
   part11?: Part11SignatureRecord | null;
   providerSignature?: ProviderSignatureEvidence | null;
   signatureMethods: readonly string[];
@@ -1161,6 +1176,14 @@ function buildSignedAuditEvent(input: {
       ...(input.part11 ? { part11: input.part11 } : {}),
       ...(input.providerSignature
         ? { providerSignature: input.providerSignature }
+        : {}),
+      ...(input.executionChoices && input.executionChoices.length > 0
+        ? {
+            executionChoices: input.executionChoices.map((choice) => ({
+              choiceId: choice.choiceId,
+              option: choice.option,
+            })),
+          }
         : {}),
     },
     userAgent: input.requestMeta.userAgent ?? null,
@@ -1222,6 +1245,7 @@ function applyFieldUpdatesToRecords(
       checked: update.checked,
       imageKey: update.imageKey,
       inputMethod: update.inputMethod,
+      notApplicable: update.notApplicable ?? false,
       submittedAt: update.submittedAt,
       updatedAt,
       value: update.value,
@@ -2183,6 +2207,8 @@ export async function getSigningPayloadForToken(
     .filter((field) => field.signerId === context.signer.id)
     .map((field) => ({
       dateFormat: field.dateFormat,
+      executionChoiceId: field.executionChoiceId,
+      executionOption: field.executionOption,
       groupId: field.groupId,
       height: field.height,
       id: field.id,
@@ -2223,6 +2249,7 @@ export async function getSigningPayloadForToken(
           : null,
         inputMethod: field.inputMethod ?? null,
         label: field.label,
+        notApplicable: field.notApplicable ?? false,
         page: field.page,
         required: field.required,
         signerId: field.signerId,
@@ -2549,6 +2576,7 @@ function buildSignerSubmission(
         body: Uint8Array;
         imageKey: string;
       }>,
+      executionChoices: [] as Array<{ choiceId: string; option: string }>,
       fieldUpdates: new Map<string, FieldPersistenceUpdate>(),
     };
   }
@@ -2582,6 +2610,32 @@ function buildSignerSubmission(
     relevantSubmissions.set(submission.fieldId, submission);
   }
 
+  // The signing block chosen in each execution choice: exactly one for
+  // every choice of this signer's, and only blocks that are on the document.
+  const executionChoices = parsedInput.executionChoices ?? [];
+  const executionChoiceProblem = judgeExecutionChoices(
+    currentSignerFields,
+    executionChoices,
+  );
+
+  if (executionChoiceProblem) {
+    throw new SigningMutationError(
+      describeExecutionChoiceProblem(executionChoiceProblem),
+      400,
+    );
+  }
+
+  const chosenOptions: Record<string, string> = Object.fromEntries(
+    executionChoices.map((choice) => [choice.choiceId, choice.option]),
+  );
+  const isNotApplicable = (field: (typeof currentSignerFields)[number]) =>
+    field.executionChoiceId !== undefined &&
+    field.executionOption !== undefined &&
+    chosenOptions[field.executionChoiceId] !== field.executionOption;
+  const applicableFields = currentSignerFields.filter(
+    (field) => !isNotApplicable(field),
+  );
+
   // Names this submission's drawn signatures apart from any other's.
   const submissionId = randomUUID();
   const drawnSignatureUploads: Array<{
@@ -2592,6 +2646,35 @@ function buildSignerSubmission(
 
   for (const field of currentSignerFields) {
     const submission = relevantSubmissions.get(field.id);
+
+    // A field of a block the signer did not choose stays empty: it is
+    // stamped "N/A" on the document. An answer given for it is refused
+    // rather than dropped, since the signer meant it to count.
+    if (isNotApplicable(field)) {
+      if (
+        submission &&
+        !(
+          (submission.type === "checkbox" || submission.type === "radio") &&
+          !submission.checked
+        )
+      ) {
+        throw new SigningMutationError(
+          "A field of a signing block you did not choose was filled in. Clear it, or choose that block instead.",
+          400,
+        );
+      }
+
+      fieldUpdates.set(field.id, {
+        checked: null,
+        fieldId: field.id,
+        imageKey: null,
+        inputMethod: null,
+        notApplicable: true,
+        submittedAt,
+        value: null,
+      });
+      continue;
+    }
 
     if (field.type === "signature" || field.type === "initials") {
       if (!submission) {
@@ -2717,7 +2800,9 @@ function buildSignerSubmission(
     });
   }
 
-  const missingRequiredField = currentSignerFields.find((field) => {
+  // Only the fields to be filled in are judged: the chosen blocks' and
+  // those outside any execution choice.
+  const missingRequiredField = applicableFields.find((field) => {
     const update = fieldUpdates.get(field.id);
 
     return !update || !isFieldSubmissionComplete(field, update);
@@ -2730,13 +2815,17 @@ function buildSignerSubmission(
     );
   }
 
-  assertRadioGroupsAnswered(currentSignerFields, fieldUpdates);
-  assertCheckboxGroupsAnswered(currentSignerFields, fieldUpdates);
+  assertRadioGroupsAnswered(applicableFields, fieldUpdates);
+  assertCheckboxGroupsAnswered(applicableFields, fieldUpdates);
 
   return {
     currentSignerFields,
     currentSignerId,
     drawnSignatureUploads,
+    executionChoices: executionChoices.map((choice) => ({
+      choiceId: choice.choiceId,
+      option: choice.option,
+    })),
     fieldUpdates,
   };
 }
@@ -2950,6 +3039,7 @@ async function submitSigningOnce(
     currentSignerFields,
     currentSignerId,
     drawnSignatureUploads,
+    executionChoices,
     fieldUpdates,
   } = buildSignerSubmission(context, parsedInput, submittedAt);
 
@@ -2992,6 +3082,7 @@ async function submitSigningOnce(
       authMethods: signerChecks.passed,
       embedded,
       envelopeId: context.envelope.id,
+      executionChoices,
       part11: part11Signature,
       providerSignature: providerSignature?.evidence ?? null,
       signatureMethods: [
@@ -3072,7 +3163,8 @@ async function submitSigningOnce(
                 image_key = $3,
                 checked = $4,
                 submitted_at = $5,
-                updated_at = $6
+                updated_at = $6,
+                not_applicable = $10
               WHERE id = $7
                 AND envelope_id = $8
                 AND signer_id = $9
@@ -3087,6 +3179,7 @@ async function submitSigningOnce(
               update.fieldId,
               context.envelope.id,
               currentSignerId,
+              update.notApplicable ?? false,
             ],
           );
 
@@ -3411,7 +3504,8 @@ async function submitSigningOnce(
                 image_key = $3,
                 checked = $4,
                 submitted_at = $5,
-                updated_at = $6
+                updated_at = $6,
+                not_applicable = $10
               WHERE id = $7
                 AND envelope_id = $8
                 AND signer_id = $9
@@ -3426,6 +3520,7 @@ async function submitSigningOnce(
               update.fieldId,
               context.envelope.id,
               currentSignerId,
+              update.notApplicable ?? false,
             ],
           );
 

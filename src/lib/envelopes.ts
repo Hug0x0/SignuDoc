@@ -301,7 +301,10 @@ type FieldRow = {
   createdAt: number;
   dateFormat: DateFormat | null;
   envelopeId: string;
+  executionChoiceId: string | null;
+  executionOption: string | null;
   groupId: string | null;
+  notApplicable: boolean;
   selectionCount: number | null;
   selectionRule: SelectionRule | null;
   height: number;
@@ -1097,9 +1100,11 @@ export async function copyEnvelopeToDraft(
               group_id,
               date_format,
               selection_rule,
-              selection_count
+              selection_count,
+              execution_choice_id,
+              execution_option
             ) VALUES (
-              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, NULL, NULL, NULL, $12, $13, $14::jsonb, $15, $16, $17, $18
+              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, NULL, NULL, NULL, $12, $13, $14::jsonb, $15, $16, $17, $18, $19, $20
             )
           `,
           [
@@ -1123,6 +1128,8 @@ export async function copyEnvelopeToDraft(
             field.type === "date" ? (field.dateFormat ?? null) : null,
             field.selectionRule ?? null,
             field.selectionCount ?? null,
+            field.executionChoiceId ?? null,
+            field.executionOption ?? null,
           ],
         );
       }
@@ -1178,7 +1185,10 @@ function mapFieldRow(row: FieldRow): PersistedFieldRecord {
     createdAt: row.createdAt,
     envelopeId: row.envelopeId,
     dateFormat: row.dateFormat ?? undefined,
+    executionChoiceId: row.executionChoiceId ?? undefined,
+    executionOption: row.executionOption ?? undefined,
     groupId: row.groupId ?? undefined,
+    notApplicable: row.notApplicable,
     selectionCount: row.selectionCount ?? undefined,
     selectionRule: row.selectionRule ?? undefined,
     height: row.height,
@@ -1491,6 +1501,9 @@ async function listFieldsForEnvelopeIds(
         group_id AS "groupId",
         selection_rule AS "selectionRule",
         selection_count AS "selectionCount",
+        execution_choice_id AS "executionChoiceId",
+        execution_option AS "executionOption",
+        not_applicable AS "notApplicable",
         date_format AS "dateFormat",
         submitted_at AS "submittedAt",
         created_at AS "createdAt",
@@ -4622,9 +4635,11 @@ export async function replaceDraftEnvelopeFields(
             group_id,
             date_format,
             selection_rule,
-            selection_count
+            selection_count,
+            execution_choice_id,
+            execution_option
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, NULL, NULL, NULL, $12, $13, $14::jsonb, $15, $16, $17, $18
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, NULL, NULL, NULL, $12, $13, $14::jsonb, $15, $16, $17, $18, $19, $20
           )
         `,
         [
@@ -4648,6 +4663,8 @@ export async function replaceDraftEnvelopeFields(
           field.type === "date" ? (field.dateFormat ?? null) : null,
           field.selectionRule ?? null,
           field.selectionCount ?? null,
+          field.executionChoiceId ?? null,
+          field.executionOption ?? null,
         ],
       );
     }

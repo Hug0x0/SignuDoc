@@ -95,6 +95,8 @@ const apiSignerSchema = z.object({
 
 const apiFieldSchema = z.object({
   dateFormat: z.enum(dateFormats).optional(),
+  executionChoiceId: z.string().trim().min(1).max(64).optional(),
+  executionOption: z.string().trim().min(1).max(80).optional(),
   groupId: z.string().trim().min(1).max(64).optional(),
   height: z.number().finite().gt(0).max(1),
   label: z.string().trim().max(120).optional(),
@@ -323,6 +325,8 @@ export async function createEnvelopeForApi(
       {
         fields: input.fields.map((field) => ({
           dateFormat: field.dateFormat,
+          executionChoiceId: field.executionChoiceId,
+          executionOption: field.executionOption,
           groupId: field.groupId,
           height: field.height,
           label: field.label,

@@ -64,9 +64,12 @@ import {
   countAnswerableFields,
   describeCheckboxGroupProblem,
   describeSelectionRule,
+  type ExecutionChoice,
+  isApplicableField,
   isGroupedCheckbox,
   isNumberEntry,
   judgeCheckboxGroups,
+  listExecutionChoices,
   NUMBER_ENTRY_MESSAGE,
   selectionBounds,
 } from "@/lib/field-choices";
@@ -506,13 +509,19 @@ function getVisibleFieldValue(field: SigningVisibleField) {
   return field.value?.trim() || getFieldLabel(field);
 }
 
+/**
+ * What the signer submits: the fields to be filled in (those outside any
+ * execution choice and those of the chosen signing blocks), and the block
+ * chosen in each execution choice. The other blocks' fields are left out.
+ */
 function buildSigningSubmissionPayload(
-  record: SigningPayload,
+  applicableFields: readonly SigningCurrentField[],
+  chosenOptions: Readonly<Record<string, string>>,
   { checkboxValues, signatureValues, textValues }: EnteredValues,
 ): SigningSubmission {
   const fields: SigningSubmission["fields"] = [];
 
-  for (const field of record.currentSignerFields) {
+  for (const field of applicableFields) {
     if (field.type === "signature" || field.type === "initials") {
       const entry = signatureValues[field.id];
 
@@ -566,15 +575,19 @@ function buildSigningSubmissionPayload(
     }
   }
 
-  const remembered = record.currentSignerFields.find(
+  const remembered = applicableFields.find(
     (field) =>
       field.type === "signature" &&
       signatureValues[field.id]?.remember &&
       signatureValues[field.id]?.imageDataUrl,
   );
+  const executionChoices = Object.entries(chosenOptions).map(
+    ([choiceId, option]) => ({ choiceId, option }),
+  );
 
   return {
     clientTimezoneOffsetMinutes: new Date().getTimezoneOffset(),
+    ...(executionChoices.length > 0 ? { executionChoices } : {}),
     fields,
     ...(remembered ? { rememberSignatureFieldId: remembered.id } : {}),
   };
@@ -629,6 +642,18 @@ export function SigningLiveShell({
   const [checkboxValues, setCheckboxValues] = useState<Record<string, boolean>>(
     {},
   );
+  // The signing block the signer chose in each execution choice. The other
+  // blocks' fields are not applicable: not filled in, and marked N/A.
+  const [chosenOptions, setChosenOptions] = useState<Record<string, string>>(
+    {},
+  );
+  const executionChoices = listExecutionChoices(record.currentSignerFields);
+  const applicableFields = record.currentSignerFields.filter((field) =>
+    isApplicableField(field, chosenOptions),
+  );
+  const unansweredChoiceCount = executionChoices.filter(
+    (choice) => chosenOptions[choice.choiceId] === undefined,
+  ).length;
   const [consentedAt, setConsentedAt] = useState(record.consentedAt);
   const [isConsentChecked, setIsConsentChecked] = useState(false);
   const [isSavingConsent, setIsSavingConsent] = useState(false);
@@ -719,8 +744,13 @@ export function SigningLiveShell({
   const activePageRecord =
     record.pages.find((page) => page.pageNumber === activePage) ??
     record.pages[0];
-  const pageCurrentFields = record.currentSignerFields.filter(
+  const pageCurrentFields = applicableFields.filter(
     (field) => field.page === activePage,
+  );
+  // Fields of signing blocks not chosen, or not chosen yet.
+  const pageBlockFields = record.currentSignerFields.filter(
+    (field) =>
+      field.page === activePage && !isApplicableField(field, chosenOptions),
   );
   const pageVisibleFields = record.visibleFields.filter(
     (field) => field.page === activePage,
@@ -737,7 +767,8 @@ export function SigningLiveShell({
     !hasDeclined &&
     (Object.keys(signatureValues).length > 0 ||
       Object.values(textValues).some((value) => value.trim().length > 0) ||
-      Object.values(checkboxValues).some(Boolean));
+      Object.values(checkboxValues).some(Boolean) ||
+      Object.keys(chosenOptions).length > 0);
   const leavingOnPurposeRef = useRef(false);
 
   useEffect(() => {
@@ -775,7 +806,7 @@ export function SigningLiveShell({
   // A group of radio buttons or of checkboxes is one question: it is listed
   // and counted once.
   const seenGroups = new Set<string>();
-  const actionSummaryFields = record.currentSignerFields.filter((field) => {
+  const actionSummaryFields = applicableFields.filter((field) => {
     if (!isActionSummaryField(field)) {
       return false;
     }
@@ -795,26 +826,28 @@ export function SigningLiveShell({
 
     return true;
   });
-  const remainingFields = countAnswerableFields(
-    record.currentSignerFields,
-    (field) =>
-      field.required &&
-      !isFieldComplete(field, record.currentSignerFields, enteredValues),
-  );
+  // Each execution choice still to make counts as one more thing to do.
+  const remainingFields =
+    unansweredChoiceCount +
+    countAnswerableFields(
+      applicableFields,
+      (field) =>
+        field.required &&
+        !isFieldComplete(field, applicableFields, enteredValues),
+    );
   // An optional number field may be left empty, but not filled with
   // something that is not a number.
-  const invalidNumberCount = record.currentSignerFields.filter((field) =>
+  const invalidNumberCount = applicableFields.filter((field) =>
     hasInvalidNumber(field, textValues),
   ).length;
-  const tooLongFields = record.currentSignerFields.filter(
+  const tooLongFields = applicableFields.filter(
     (field) =>
       isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined,
   );
   // A checkbox group with more boxes ticked than its rule allows. Too few
   // ticked in a required group is counted with the remaining fields.
-  const checkboxGroupProblem = judgeCheckboxGroups(
-    record.currentSignerFields,
-    (field) => Boolean(checkboxValues[field.id]),
+  const checkboxGroupProblem = judgeCheckboxGroups(applicableFields, (field) =>
+    Boolean(checkboxValues[field.id]),
   );
   const overfilledCheckboxGroup =
     checkboxGroupProblem?.kind === "too_many" ? checkboxGroupProblem : null;
@@ -826,11 +859,10 @@ export function SigningLiveShell({
   const isInvalidEntry = (field: SigningCurrentField) =>
     hasInvalidNumber(field, textValues) ||
     (isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined) ||
-    isOverfilledCheckbox(field, record.currentSignerFields, checkboxValues);
-  const requiredFieldCount = countAnswerableFields(
-    record.currentSignerFields,
-    (field) => field.required,
-  );
+    isOverfilledCheckbox(field, applicableFields, checkboxValues);
+  const requiredFieldCount =
+    executionChoices.length +
+    countAnswerableFields(applicableFields, (field) => field.required);
   const completionPercent =
     requiredFieldCount === 0
       ? 100
@@ -935,6 +967,25 @@ export function SigningLiveShell({
     setZoomLevel(nextZoomLevel);
   }
 
+  function chooseExecutionOption(choiceId: string, option: string) {
+    setSubmitError(null);
+    setChosenOptions((current) => ({ ...current, [choiceId]: option }));
+
+    // Shows the chosen block when none of its fields is on this page.
+    const blockFields = record.currentSignerFields.filter(
+      (field) =>
+        field.executionChoiceId === choiceId &&
+        field.executionOption === option,
+    );
+
+    if (
+      blockFields.length > 0 &&
+      !blockFields.some((field) => field.page === activePage)
+    ) {
+      setActivePage(blockFields[0]!.page);
+    }
+  }
+
   function handleSignatureFieldClick(field: SigningCurrentField) {
     const fieldType = getSignatureFieldType(field);
 
@@ -996,7 +1047,11 @@ export function SigningLiveShell({
                   clientTimezoneOffsetMinutes: new Date().getTimezoneOffset(),
                 }
               : {
-                  ...buildSigningSubmissionPayload(record, enteredValues),
+                  ...buildSigningSubmissionPayload(
+                    applicableFields,
+                    chosenOptions,
+                    enteredValues,
+                  ),
                   ...(part11
                     ? {
                         reauthentication: {
@@ -1295,6 +1350,21 @@ export function SigningLiveShell({
         ) : null}
         <section className="grid grid-cols-[minmax(0,1fr)] gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
           <div className="flex min-w-0 flex-col gap-4">
+            {!isApprover
+              ? executionChoices.map((choice, index) => (
+                  <ExecutionChoicePicker
+                    choice={choice}
+                    chosenOption={chosenOptions[choice.choiceId] ?? null}
+                    count={executionChoices.length}
+                    disabled={isSubmitting}
+                    index={index}
+                    key={choice.choiceId}
+                    onChoose={(option) =>
+                      chooseExecutionOption(choice.choiceId, option)
+                    }
+                  />
+                ))
+              : null}
             <div className="panel rounded-[1.25rem] px-4 py-3">
               <div className="flex flex-col gap-3 xl:grid xl:grid-cols-[1fr_auto_1fr] xl:items-center">
                 <div className="flex justify-center xl:justify-start">
@@ -1410,6 +1480,31 @@ export function SigningLiveShell({
                         : null}
 
                       {isDocumentReady
+                        ? pageBlockFields.map((field) => (
+                            <ExecutionBlockField
+                              field={field}
+                              isChoiceMade={
+                                field.executionChoiceId !== undefined &&
+                                chosenOptions[field.executionChoiceId] !==
+                                  undefined
+                              }
+                              key={field.id}
+                              onChoose={() => {
+                                if (
+                                  field.executionChoiceId &&
+                                  field.executionOption
+                                ) {
+                                  chooseExecutionOption(
+                                    field.executionChoiceId,
+                                    field.executionOption,
+                                  );
+                                }
+                              }}
+                            />
+                          ))
+                        : null}
+
+                      {isDocumentReady
                         ? pageCurrentFields.map((field) => (
                             <CurrentSignerField
                               checkboxValue={Boolean(checkboxValues[field.id])}
@@ -1438,7 +1533,7 @@ export function SigningLiveShell({
                                   if (field.type === "radio" && checked) {
                                     for (const button of getRadioGroup(
                                       field,
-                                      record.currentSignerFields,
+                                      applicableFields,
                                     )) {
                                       if (button.id !== field.id) {
                                         next[button.id] = false;
@@ -1565,29 +1660,34 @@ export function SigningLiveShell({
               <div className="flex items-center justify-between gap-3">
                 <p className="section-eyebrow">Assigned fields</p>
                 <span className="pill pill-neutral">
-                  {actionSummaryFields.length}
+                  {executionChoices.length + actionSummaryFields.length}
                 </span>
               </div>
               <div className="mt-3 space-y-2">
+                {executionChoices.map((choice) => (
+                  <FieldStatusRow
+                    isComplete={chosenOptions[choice.choiceId] !== undefined}
+                    isInvalid={false}
+                    key={`choice-${choice.choiceId}`}
+                    label="Signing block"
+                    value={chosenOptions[choice.choiceId] ?? "Choose one"}
+                  />
+                ))}
                 {actionSummaryFields.map((field) => (
                   <FieldStatusRow
                     isComplete={isFieldComplete(
                       field,
-                      record.currentSignerFields,
+                      applicableFields,
                       enteredValues,
                     )}
                     isInvalid={isInvalidEntry(field)}
                     key={field.id}
                     label={`${getSummaryLabel(field)} · Page ${field.page}`}
-                    value={getCompletionValue(
-                      field,
-                      record.currentSignerFields,
-                      {
-                        ...enteredValues,
-                        localDateLabels,
-                        signerName: record.signer.name,
-                      },
-                    )}
+                    value={getCompletionValue(field, applicableFields, {
+                      ...enteredValues,
+                      localDateLabels,
+                      signerName: record.signer.name,
+                    })}
                   />
                 ))}
               </div>
@@ -2200,8 +2300,153 @@ function CurrentSignerField({
   );
 }
 
+/**
+ * The choice between alternative signing blocks: the signer picks the one
+ * that applies to them. They can change it until they finish.
+ */
+function ExecutionChoicePicker({
+  choice,
+  chosenOption,
+  count,
+  disabled,
+  index,
+  onChoose,
+}: {
+  choice: ExecutionChoice;
+  chosenOption: string | null;
+  count: number;
+  disabled: boolean;
+  index: number;
+  onChoose: (option: string) => void;
+}) {
+  const name = `execution-choice-${choice.choiceId}`;
+
+  return (
+    <section
+      className={`panel rounded-[1.25rem] px-4 py-4 sm:px-5 ${
+        chosenOption === null ? "ring-2 ring-(--accent)" : ""
+      }`}
+    >
+      <fieldset>
+        <legend className="section-eyebrow">
+          {count > 1
+            ? `Choose your signing block (${String(index + 1)} of ${String(count)})`
+            : "Choose your signing block"}
+        </legend>
+        <p className="mt-1.5 text-sm leading-6 text-(--secondary)">
+          This document offers different ways to sign it. Choose the one that
+          applies to you. The fields of the other blocks are marked N/A and left
+          empty. You can change your choice until you finish.
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          {choice.options.map((option) => {
+            const isChosen = chosenOption === option;
+
+            return (
+              <label
+                className={`flex min-h-11 cursor-pointer items-center gap-2.5 rounded-xl border-2 px-3.5 py-2 text-sm font-semibold transition ${
+                  isChosen
+                    ? "border-(--accent) bg-[rgb(var(--accent-rgb)/0.10)] text-(--accent-ink)"
+                    : "border-(--border-strong) bg-white text-(--fg) hover:border-(--accent)"
+                }`}
+                key={option}
+              >
+                <input
+                  checked={isChosen}
+                  className="size-4 accent-(--accent)"
+                  disabled={disabled}
+                  name={name}
+                  onChange={() => onChoose(option)}
+                  type="radio"
+                  value={option}
+                />
+                <span>{option}</span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+    </section>
+  );
+}
+
+/**
+ * A field of a signing block that is not chosen. Before the signer has
+ * chosen, it names its block and choosing it picks that block; once another
+ * block is chosen, it is greyed and marked N/A.
+ */
+function ExecutionBlockField({
+  field,
+  isChoiceMade,
+  onChoose,
+}: {
+  field: SigningCurrentField;
+  isChoiceMade: boolean;
+  onChoose: () => void;
+}) {
+  const frame = getFieldFrame(field);
+  const option = field.executionOption ?? "";
+
+  if (isChoiceMade) {
+    return (
+      <div
+        aria-label={`${getSummaryLabel(field)}, not applicable: part of the signing block "${option}", which you did not choose`}
+        className="field-box absolute z-2 flex items-center justify-center overflow-hidden rounded-[0.375rem] border border-dashed border-(--border-strong) bg-[rgba(28,29,43,0.06)] text-(--tertiary)"
+        data-signing-field="true"
+        role="img"
+        style={frame}
+        title={`Not applicable: ${option}`}
+      >
+        <FittedFieldText
+          as="span"
+          className="w-full text-center font-semibold"
+          maxPixels={12}
+          text="N/A"
+        />
+      </div>
+    );
+  }
+
+  return (
+    <button
+      aria-label={`${getSummaryLabel(field)} in the signing block "${option}". Choose this block to fill it in.`}
+      className="field-box absolute z-2 flex items-center justify-center overflow-hidden rounded-[0.375rem] border-2 border-dashed border-(--accent) bg-white/80 px-1 text-(--accent-ink) transition hover:bg-[rgb(var(--accent-rgb)/0.10)]"
+      data-signing-field="true"
+      onClick={onChoose}
+      style={frame}
+      title={`Choose "${option}"`}
+      type="button"
+    >
+      <FittedFieldText
+        as="span"
+        className="w-full truncate text-center font-semibold"
+        maxPixels={11}
+        text={option}
+      />
+    </button>
+  );
+}
+
 function VisibleFieldStamp({ field }: { field: SigningVisibleField }) {
   const frame = getFieldFrame(field);
+
+  // A field of a signing block its signer did not choose.
+  if (field.notApplicable) {
+    return (
+      <div
+        className="field-box pointer-events-none absolute z-1 flex items-center justify-center overflow-hidden rounded-[0.375rem] border border-dashed border-(--border-strong) bg-[rgba(28,29,43,0.06)] text-(--tertiary)"
+        data-signing-field="true"
+        style={frame}
+      >
+        <FittedFieldText
+          as="span"
+          className="w-full text-center font-semibold"
+          maxPixels={12}
+          text="N/A"
+        />
+      </div>
+    );
+  }
 
   if (field.type === "radio") {
     return (

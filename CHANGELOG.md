@@ -8,6 +8,31 @@ release says when it does.
 
 ## [Unreleased]
 
+### Sending and signing
+
+- Execution choices: a document can offer one signer alternative signing
+  blocks, such as a company signing by its sole director, by two directors or
+  a director and secretary, or a person signing with a witness, when the
+  sender does not know in advance which one applies. In the field editor, a
+  field's "Signing block" puts it, with its radio or checkbox group, in a
+  block of a choice, and names the block. On the signing page the signer
+  picks the block that applies: its fields are filled in as usual, and the
+  other blocks' fields are greyed, marked N/A and not required. The signer
+  can change the choice until they finish. Signing checks on the server that
+  exactly one block of each choice was chosen, that its required fields are
+  filled in and that the others are left empty. The finished document stamps
+  "N/A" in the other blocks' fields, and the signed audit event and the
+  Certificate of Completion record the block chosen. Sending is refused while
+  a choice has a single block. Templates, envelope copies and the v1 API
+  (`executionChoiceId` and `executionOption` on each field) carry the blocks.
+  See "Execution choices" in docs/api.md. (Issue #356.)
+
+This adds one non-breaking migration:
+`20261221120000_execution_choices.sql` adds `fields.execution_choice_id`,
+`fields.execution_option` and `fields.not_applicable` (false for every
+existing field). On Vercel the production build applies it; on other hosts,
+run `npm run db:migrate` as on every deploy.
+
 ## [0.9.9] - 2026-12-08
 
 Thai works from end to end, senders can group checkboxes with a rule, signers

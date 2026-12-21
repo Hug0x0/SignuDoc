@@ -533,6 +533,83 @@ test("numbers and dropdown choices are stamped as text, radio buttons as rings",
   assert.ok(chosenOnly.byteLength > withoutRadios.byteLength);
 });
 
+test("the fields of a signing block not chosen are stamped N/A, and the certificate names the block chosen", async () => {
+  const fixture = await makeFixture();
+  const base = {
+    createdAt: 1_800_000_000,
+    envelopeId: fixture.envelope.id,
+    executionChoiceId: "execution",
+    height: 0.04,
+    page: 1,
+    required: true,
+    signerId: "signer-1",
+    submittedAt: 1_800_000_000,
+    updatedAt: 1_800_000_000,
+    width: 0.3,
+    x: 0.5,
+  };
+  const blockFields: FieldRecord[] = [
+    {
+      ...base,
+      executionOption: "Sole director",
+      id: "sole-signature",
+      inputMethod: "typed",
+      type: "signature",
+      value: "Ada Director",
+      y: 0.5,
+    },
+    {
+      ...base,
+      executionOption: "Two directors",
+      id: "second-signature",
+      notApplicable: true,
+      type: "signature",
+      y: 0.6,
+    },
+    {
+      ...base,
+      executionOption: "Two directors",
+      id: "second-checkbox",
+      notApplicable: true,
+      type: "checkbox",
+      y: 0.7,
+    },
+  ];
+  const auditEvents: AuditEventRecord[] = [
+    {
+      ...fixture.auditEvents[0]!,
+      metadata: {
+        ...fixture.auditEvents[0]!.metadata,
+        executionChoices: [{ choiceId: "execution", option: "Sole director" }],
+      },
+    },
+  ];
+  const pdfBytes = await renderFinalizedEnvelopePdf(
+    {
+      auditEvents,
+      completedAt: fixture.envelope.completedAt!,
+      envelope: fixture.envelope,
+      fields: [...fixture.fields, ...blockFields],
+      includeAuditTrail: true,
+      signers: fixture.signers,
+      pages: [],
+      sourcePdfKey: fixture.envelope.sourcePdfKey,
+    },
+    { seal: saveUnsealed, storageService: fixture.storageService },
+  );
+  const text = (await extractText(pdfBytes)).replace(/\s+/g, " ");
+
+  assert.ok(text.includes("Ada Director"));
+  const [stamped = ""] = text.split("Certificate of Completion");
+
+  // The two fields of the block not chosen, and nothing else.
+  assert.equal(stamped.match(/N\/A/g)?.length, 2, stamped);
+  assert.ok(
+    text.includes("Signing block chosen: Sole director"),
+    "the certificate names the block chosen",
+  );
+});
+
 test("a name field is stamped with the name it was filled in with", async () => {
   const fixture = await makeFixture();
   // Not the name on the fixture's signatures, so only the name field can

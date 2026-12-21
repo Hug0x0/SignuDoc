@@ -2,6 +2,8 @@ import { z } from "zod";
 
 import {
   MAX_CHECKBOX_GROUP_BOXES,
+  MAX_EXECUTION_OPTION_LENGTH,
+  MAX_EXECUTION_OPTIONS,
   MAX_FIELD_OPTION_LENGTH,
   MAX_FIELD_OPTIONS,
   MAX_NUMBER_ENTRY_LENGTH,
@@ -81,6 +83,16 @@ export const fieldPlacementSchema = z
       .optional(),
     // What a date field stamps. Left out, it stamps the day.
     dateFormat: z.enum(dateFormats).optional(),
+    // The execution choice this field belongs to, shared by every field of
+    // its alternative signing blocks, and the name of its own block. The
+    // signer picks one block; the others are not applicable.
+    executionChoiceId: z.string().trim().min(1).max(64).optional(),
+    executionOption: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_EXECUTION_OPTION_LENGTH)
+      .optional(),
   })
   .superRefine((field, ctx) => {
     if (field.label !== undefined && !isWellFormedUnicode(field.label)) {
@@ -88,6 +100,35 @@ export const fieldPlacementSchema = z
         code: z.ZodIssueCode.custom,
         message: "Field label must contain valid Unicode text",
         path: ["label"],
+      });
+    }
+
+    if (
+      (field.executionChoiceId === undefined) !==
+      (field.executionOption === undefined)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          field.executionChoiceId === undefined
+            ? "A signing block belongs to an execution choice"
+            : "A field of an execution choice needs the name of its signing block",
+        path: [
+          field.executionChoiceId === undefined
+            ? "executionChoiceId"
+            : "executionOption",
+        ],
+      });
+    }
+
+    if (
+      field.executionOption !== undefined &&
+      !isWellFormedUnicode(field.executionOption)
+    ) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: "A signing block's name must contain valid Unicode text",
+        path: ["executionOption"],
       });
     }
 
@@ -309,6 +350,76 @@ export const fieldPlacementListSchema = z
         });
       }
     });
+
+    // The fields of an execution choice are one signer's alternative
+    // signing blocks: one signer, a limited number of blocks, and a radio
+    // or checkbox group kept whole inside one block.
+    const choices = new Map<
+      string,
+      { options: Set<string>; signerId: string }
+    >();
+    const groupBlocks = new Map<string, string>();
+
+    fields.forEach((field, index) => {
+      if (field.groupId !== undefined) {
+        const block =
+          field.executionChoiceId !== undefined
+            ? JSON.stringify([field.executionChoiceId, field.executionOption])
+            : "";
+        const groupBlock = groupBlocks.get(field.groupId);
+
+        if (groupBlock === undefined) {
+          groupBlocks.set(field.groupId, block);
+        } else if (groupBlock !== block) {
+          ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            message:
+              "Every button or box of a group must be in the same signing block",
+            path: [index, "executionOption"],
+          });
+        }
+      }
+
+      if (
+        field.executionChoiceId === undefined ||
+        field.executionOption === undefined
+      ) {
+        return;
+      }
+
+      const choice = choices.get(field.executionChoiceId);
+
+      if (!choice) {
+        choices.set(field.executionChoiceId, {
+          options: new Set([field.executionOption]),
+          signerId: field.signerId,
+        });
+        return;
+      }
+
+      if (choice.signerId !== field.signerId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message:
+            "Every signing block of an execution choice must belong to the same signer",
+          path: [index, "executionChoiceId"],
+        });
+      }
+
+      if (
+        !choice.options.has(field.executionOption) &&
+        choice.options.size === MAX_EXECUTION_OPTIONS
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: `An execution choice can have at most ${String(MAX_EXECUTION_OPTIONS)} signing blocks`,
+          path: [index, "executionOption"],
+        });
+        return;
+      }
+
+      choice.options.add(field.executionOption);
+    });
   });
 
 export const replaceFieldsSchema = z.object({
@@ -335,6 +446,9 @@ export const replaceFieldsResponseSchema = z.object({
 });
 
 export const fieldRecordSchema = fieldPlacementSchema.extend({
+  // A field of a signing block its signer did not choose: left empty and
+  // stamped "N/A".
+  notApplicable: z.boolean().optional(),
   inputMethod: fieldInputMethodSchema.nullable().optional(),
   value: optionalTrimmedString(5000).nullable().optional(),
   imageKey: z.string().trim().min(1).nullable().optional(),
@@ -409,6 +523,16 @@ export const signingFieldSubmissionSchema = z.union([
 
 export const signingSubmissionSchema = z.object({
   clientTimezoneOffsetMinutes: z.number().int().min(-840).max(840),
+  // The signing block chosen in each of the signer's execution choices.
+  executionChoices: z
+    .array(
+      z.object({
+        choiceId: z.string().trim().min(1).max(64),
+        option: z.string().trim().min(1).max(MAX_EXECUTION_OPTION_LENGTH),
+      }),
+    )
+    .max(100)
+    .optional(),
   fields: z.array(signingFieldSubmissionSchema),
   rememberSignatureFieldId: idSchema.optional(),
   // Part 11 envelopes: both parts of the signer's electronic signature,

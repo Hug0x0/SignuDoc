@@ -13,7 +13,11 @@ import {
 
 import type { FieldRecord } from "../schemas/field.ts";
 import { normalizedRectToPdfRect } from "../utils/pdf-coords.ts";
-import { shouldStampField, stampFieldValue } from "./pdf-finalize.ts";
+import {
+  NOT_APPLICABLE_STAMP,
+  shouldStampField,
+  stampFieldValue,
+} from "./pdf-finalize.ts";
 import { embedTextFaces } from "./pdf-fonts.ts";
 import {
   displayedRectToUserSpaceBox,
@@ -297,7 +301,12 @@ export async function prepareSignerRevision(
     edit: async ({ document, placeSignature }) => {
       const faces = await embedTextFaces(
         document,
-        [fields.map((field) => field.value)],
+        [
+          fields.map((field) => field.value),
+          fields.some((field) => field.notApplicable)
+            ? [NOT_APPLICABLE_STAMP]
+            : [],
+        ],
         {
           signature: fields.some(
             (field) =>

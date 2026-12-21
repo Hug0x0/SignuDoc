@@ -3,7 +3,12 @@
 // path here has a route file, so the two cannot drift apart. Lists of
 // allowed values come from the app's own, so they cannot drift either.
 
-import { MAX_CHECKBOX_GROUP_BOXES, selectionRules } from "../field-choices.ts";
+import {
+  MAX_CHECKBOX_GROUP_BOXES,
+  MAX_EXECUTION_OPTION_LENGTH,
+  MAX_EXECUTION_OPTIONS,
+  selectionRules,
+} from "../field-choices.ts";
 import { getMaxSignersPerEnvelope } from "../signer-limit.ts";
 import { dateFormats } from "../signing-date.ts";
 import {
@@ -264,6 +269,21 @@ export function buildOpenApiDocument(
               description:
                 "Date fields only. What is stamped when the signer signs, in their time zone: date (November 19, 2026), date_time (November 19, 2026, 2:30 PM (UTC+05:30)) or time (2:30 PM (UTC+05:30)).",
               enum: [...dateFormats],
+              type: "string",
+            },
+            executionChoiceId: {
+              description: `Fields that are alternative signing blocks for one signer, of which the signer picks one when signing (for example a company signing by its sole director, by two directors, or a person signing with a witness), share an executionChoiceId. Every field of a choice belongs to the same signer, and a choice needs at least two blocks (between 2 and ${String(MAX_EXECUTION_OPTIONS)}). Given together with executionOption. The fields of the blocks the signer does not choose are left empty and stamped N/A.`,
+              maxLength: 64,
+              minLength: 1,
+              pattern: "\\S",
+              type: "string",
+            },
+            executionOption: {
+              description:
+                "The name of the signing block this field belongs to within its executionChoiceId, shown to the signer (for example Sole director). Fields with the same name are one block. required applies only when the signer chooses this block. Every button or box of a radio or checkbox group must be in the same block.",
+              maxLength: MAX_EXECUTION_OPTION_LENGTH,
+              minLength: 1,
+              pattern: "\\S",
               type: "string",
             },
             groupId: {

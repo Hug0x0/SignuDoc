@@ -175,6 +175,8 @@ Things to know:
   with `all`, every box. A grouped checkbox's `required` follows its rule
   (only an `at_most` group is optional), and a group needs at least two boxes
   and a rule it can meet before the envelope is sent.
+  Fields can also be alternative signing blocks of one signer: see
+  [Execution choices](#execution-choices).
   `required` defaults to `true`. `signature`, `initials`, `date` and `name`
   fields are always required (`"required": false` is refused with 400); only
   `text`, `checkbox`, `number`, `dropdown` and `radio` fields may be set to
@@ -232,6 +234,43 @@ The upload URL works for 10 minutes, and an upload that is never used is
 deleted after a day. Installs that keep files on their own disk (not on
 Vercel) do not need this and answer 404: send PDFs of up to 20 MB in the
 form.
+
+### Execution choices
+
+Some contracts carry several signing blocks for one party, of which only one
+applies: a company signing by its sole director, by two directors or a
+director and secretary (as under s127 of the Australian Corporations Act
+2001), or a person signing with a witness. When you do not know in advance
+which one the signer needs, make the blocks an execution choice: every field
+of every block shares one `executionChoiceId` (your own name for the choice,
+up to 64 characters), and each field names its block in `executionOption`
+(shown to the signer, up to 80 characters). Fields with the same
+`executionOption` are one block.
+
+```json
+{ "signer": "acme", "type": "signature", "page": 9, "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.05,
+  "executionChoiceId": "acme-execution", "executionOption": "Sole director" },
+{ "signer": "acme", "type": "signature", "page": 9, "x": 0.1, "y": 0.4, "width": 0.3, "height": 0.05,
+  "executionChoiceId": "acme-execution", "executionOption": "Two directors" },
+{ "signer": "acme", "type": "text", "page": 9, "x": 0.5, "y": 0.4, "width": 0.3, "height": 0.05,
+  "label": "Second director's name",
+  "executionChoiceId": "acme-execution", "executionOption": "Two directors" }
+```
+
+The signer picks one block on the signing page. That block's fields are
+filled in as usual, and `required` applies to them; the other blocks' fields
+are left empty, are never required, and are stamped "N/A" on the signed
+document. The signed audit event (`metadata.executionChoices`) and the
+Certificate of Completion record the block chosen.
+
+- Every field of a choice belongs to the same signer, a choice has between 2
+  and 10 blocks, and the buttons or boxes of a radio or checkbox group are
+  all in the same block. A choice with a single block is kept in a draft but
+  refused when sending.
+- Every block's fields belong to that one signer: a block can hold the
+  witness's name or address for the signer to type in, but not another
+  person's signature. A witness who signs through SignuDoc is a signer of
+  their own, and their fields are asked for whichever block is chosen.
 
 ## The envelope
 
