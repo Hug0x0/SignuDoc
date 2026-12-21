@@ -91,6 +91,18 @@ export const signingPayloadSchema = z.object({
   pageCount: z.number().int().positive(),
   pages: z.array(envelopePageSchema),
   /**
+   * Set when the sender asked for a live photo of the signer: the page asks
+   * for it once the document is open, before the signer can finish, and
+   * sends it to captureUrl. takenAt is set once a photo was taken.
+   */
+  photo: z
+    .object({
+      captureUrl: z.string().trim().min(1),
+      takenAt: unixTimestampSchema.nullable(),
+    })
+    .nullable()
+    .optional(),
+  /**
    * Set for a Part 11 envelope: the signer gives their email address and
    * password again to sign, and confirms what the signature means.
    */

@@ -15,6 +15,14 @@ import { isHostedMode, readEnv, type EnvSource } from "./utils/env.ts";
 const DEFAULT_ORGANIZATION_SUBJECT = "The organization that runs this site";
 const DEFAULT_ORGANIZATION_OBJECT = "the organization that runs this site";
 
+/**
+ * The photo a sender can ask a signer to take of themselves before signing
+ * (issue #354). Said in every notice: whether it is asked for is up to each
+ * sender, envelope by envelope.
+ */
+export const SIGNER_PHOTO_NOTICE =
+  "If the sender asks for it, a photo of you taken with your device's camera just before you sign, with when it was taken, a fingerprint of the file (SHA-256) and the checks your browser made on it (that the picture changed between two frames and, where your browser can, that it shows one face). It is kept with the document's records, shown to no one but the sender's organization, and deleted with the document. No face is recognised or compared with anything, here or elsewhere.";
+
 const EEA_TRANSFER_CLAUSE =
   "where information leaves the European Economic Area, it is protected by the EU-US Data Privacy Framework or by standard contractual clauses.";
 
@@ -42,6 +50,8 @@ export type SignerPrivacyNotice = {
   description: string;
   organizationObject: string;
   organizationSubject: string;
+  /** What is kept when the sender asks for a photo of the signer. */
+  photo: string;
   processors: string;
   retention: string;
   rights: string;
@@ -148,6 +158,7 @@ export function buildSignerPrivacyNotice(
     description: `${organizationSubject} uses this site to send documents for electronic signature. This notice says what is collected about you when you sign, why, and what you can do about it.`,
     organizationObject,
     organizationSubject,
+    photo: SIGNER_PHOTO_NOTICE,
     processors: buildSignerPrivacyProcessorsText(namedOrganization, deployment),
     retention,
     rights: `You can ask ${organizationObject} for a copy of your information, to correct it, to restrict or object to its use, or to erase it. A signed record may be kept despite a request to erase it while it is needed as evidence or by law (GDPR Article 17(3)). You can also complain to the data protection authority where you live or work.`,

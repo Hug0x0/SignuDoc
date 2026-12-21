@@ -10,6 +10,7 @@ import {
 import type { FieldRecord } from "../schemas/field.ts";
 import type { SignerRecord } from "../schemas/signer.ts";
 import { buildSignatureManifestation } from "../signature-meanings.ts";
+import { describeSignerPhotoChecks } from "../signer-photo-analysis.ts";
 import { hasSharedSigningStep, signingStepOf } from "../signing-steps.ts";
 import { describeSignerCorrectedEvent } from "./audit.ts";
 import { isCapturedMessageId } from "./captured-email.ts";
@@ -2001,7 +2002,11 @@ function buildAuditLines(input: {
   for (const event of auditEvents) {
     const actorLabel = describeAuditActor(event);
     const eventLabel =
-      event.event === "signer_corrected" ? "Signer corrected" : event.event;
+      event.event === "signer_corrected"
+        ? "Signer corrected"
+        : event.event === "photo_captured"
+          ? "Signer photo taken"
+          : event.event;
 
     pushParagraph(
       `${formatAuditTimestamp(event.createdAt)} | ${eventLabel} | ${actorLabel}`,
@@ -2101,6 +2106,51 @@ function describeProviderSignatureEvidence(
   }
 
   return details;
+}
+
+/**
+ * The photo a signer took of themselves, when the sender asked for one:
+ * when, which file (its SHA-256), and what the signer's browser checked.
+ * The one recorded with the signature, or for someone who did not sign,
+ * the last one they took as the person the row names now.
+ */
+export function describeSignerPhotoEvidence(
+  signed: AuditEventRecord | undefined,
+  currentIdentityEvents: readonly AuditEventRecord[],
+): string[] {
+  const fromSignature =
+    signed?.metadata?.photo && typeof signed.metadata.photo === "object"
+      ? (signed.metadata.photo as Record<string, unknown>)
+      : null;
+  const lastTaken = currentIdentityEvents.findLast(
+    (event) => event.event === "photo_captured",
+  );
+  const photo: Record<string, unknown> | null =
+    fromSignature ??
+    (lastTaken
+      ? {
+          ...lastTaken.metadata,
+          takenAt: lastTaken.createdAt,
+        }
+      : null);
+
+  if (!photo || typeof photo.sha256 !== "string") {
+    return [];
+  }
+
+  const takenAt =
+    typeof photo.takenAt === "number"
+      ? ` at ${formatAuditTimestamp(photo.takenAt)}`
+      : "";
+
+  return [
+    `Signer photo taken${takenAt}, SHA-256 ${photo.sha256}; kept with the envelope's records`,
+    `${describeSignerPhotoChecks({
+      faceCheck: typeof photo.faceCheck === "string" ? photo.faceCheck : null,
+      motionDetected:
+        typeof photo.motionDetected === "boolean" ? photo.motionDetected : null,
+    })}. These checks ran in the signer's browser; the server did not check the face, and nothing here says who the person is.`,
+  ];
 }
 
 function isRevertedSignerCorrection(event: AuditEventRecord): boolean {
@@ -2251,6 +2301,10 @@ function describeSignerEvidence(
     );
   }
 
+  details.push(
+    ...describeSignerPhotoEvidence(signed, forSigner.slice(identityStart)),
+  );
+
   const methods = readStringArray(signed?.metadata?.signatureMethods);
 
   if (methods.length > 0) {
@@ -2320,6 +2374,16 @@ function describeEventEvidence(event: AuditEventRecord): string[] {
 
   if (event.event === "signer_corrected") {
     details.push(describeSignerCorrectedEvent(metadata));
+  }
+
+  if (event.event === "photo_captured" && typeof metadata.sha256 === "string") {
+    details.push(
+      `photo SHA-256 ${metadata.sha256}; ${
+        metadata.faceCheck === "face_detected"
+          ? "face detection: passed"
+          : "face detection: not available in the signer's browser"
+      }`,
+    );
   }
 
   if (event.event === "verified" && typeof metadata.method === "string") {

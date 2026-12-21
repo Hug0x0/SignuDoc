@@ -47,6 +47,7 @@ export const bulkSendRequestSchema = z.object({
   permittedUseConfirmed: z.boolean().optional(),
   reminderIntervalDays: reminderIntervalDaysSchema.optional(),
   requireEmailCode: z.boolean().optional(),
+  requirePhoto: z.boolean().optional(),
   signatureMeaning: z.enum(signatureMeanings).nullable().optional(),
 });
 

@@ -435,6 +435,8 @@ export type DraftSignerStepSigner = {
   name: string;
   order: number;
   requireEmailCode?: boolean;
+  /** Set on the signers step only: a live photo before signing. */
+  requirePhoto?: boolean;
   /** A signer, or an approver who has no fields. */
   role: RecipientRole;
   /** Set on the signers step only. */
@@ -477,6 +479,12 @@ export type EnvelopeDetailSignerView = {
   metaLabel: string;
   name: string;
   order: number;
+  /**
+   * Set when the sender asked for a live photo of this signer: when it was
+   * taken, if it has been. The photo is read from its own route, for the
+   * people who can see the envelope.
+   */
+  photo?: { takenAt: number | null };
   /** An approver's "signed" is an approval and "declined" a rejection. */
   role: RecipientRole;
   status: "declined" | "pending" | "signed" | "waiting";
@@ -632,6 +640,7 @@ const TIMELINE_TONE_MAP: Record<
   rejected: "danger",
   consented: "neutral",
   copied: "accent",
+  photo_captured: "neutral",
   created: "accent",
   deadline_changed: "neutral",
   declined: "danger",
@@ -1029,9 +1038,10 @@ export async function copyEnvelopeToDraft(
               require_email_code,
               signature_meaning,
               signing_step,
-              role
+              role,
+              require_photo
             ) VALUES (
-              $1, $2, $3, $4, $5, 'pending', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $6, $7, $8, $9, $10, $11, $12
+              $1, $2, $3, $4, $5, 'pending', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $6, $7, $8, $9, $10, $11, $12, $13
             )
           `,
           [
@@ -1048,6 +1058,9 @@ export async function copyEnvelopeToDraft(
             signingStepOf(signer),
             // An approver stays an approver in the copy.
             signer.role ?? "signer",
+            // The sender asked for a photo of this signer; the copy asks
+            // too. The photo itself is never copied.
+            checks.get(signer.id)?.requirePhoto ?? false,
           ],
         );
       }
@@ -1401,6 +1414,7 @@ async function listSignerCheckSettings(
     {
       hasAccessCode: boolean;
       requireEmailCode: boolean;
+      requirePhoto: boolean;
       signatureMeaning: SignatureMeaning | null;
     }
   >
@@ -1409,6 +1423,7 @@ async function listSignerCheckSettings(
     hasAccessCode: boolean;
     id: string;
     requireEmailCode: boolean;
+    requirePhoto: boolean;
     signatureMeaning: string | null;
   }>(
     database,
@@ -1417,6 +1432,7 @@ async function listSignerCheckSettings(
         id,
         access_code_hash IS NOT NULL AS "hasAccessCode",
         require_email_code AS "requireEmailCode",
+        require_photo AS "requirePhoto",
         signature_meaning AS "signatureMeaning"
       FROM signers
       WHERE envelope_id = $1
@@ -1430,6 +1446,7 @@ async function listSignerCheckSettings(
       {
         hasAccessCode: Boolean(row.hasAccessCode),
         requireEmailCode: Boolean(row.requireEmailCode),
+        requirePhoto: Boolean(row.requirePhoto),
         signatureMeaning: parseSignatureMeaning(row.signatureMeaning),
       },
     ]),
@@ -1929,6 +1946,10 @@ export function buildTimelineDescription(event: AuditEventRecord): string {
       return `${targetLabel} agreed to use electronic records and signatures`;
     case "verified":
       return `${targetLabel} confirmed their identity`;
+    case "photo_captured":
+      return event.metadata?.retake === true
+        ? `${targetLabel} took their photo again`
+        : `${targetLabel} took a photo of themselves`;
     case "verification_failed":
       // A Part 11 envelope is opened with the signer's account email and
       // password, not a code; the CSV keeps the method either way.
@@ -2288,6 +2309,34 @@ async function listSendersById(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+/**
+ * The signers of an envelope the sender asked for a photo of, with when
+ * each took it, or null for one who has not.
+ */
+async function listSignerPhotoStates(
+  envelopeId: string,
+  database: DbExecutor,
+): Promise<Map<string, number | null>> {
+  const rows = await queryMany<{ id: string; takenAt: number | null }>(
+    database,
+    `
+      SELECT
+        id,
+        CASE WHEN photo_key IS NOT NULL THEN photo_taken_at END AS "takenAt"
+      FROM signers
+      WHERE envelope_id = $1 AND require_photo
+    `,
+    [envelopeId],
+  );
+
+  return new Map(
+    rows.map((row) => [
+      row.id,
+      row.takenAt === null ? null : Number(row.takenAt),
+    ]),
+  );
+}
+
 export async function getEnvelopeDetailDataForUser(
   userId: string,
   envelopeId: string,
@@ -2299,13 +2348,19 @@ export async function getEnvelopeDetailDataForUser(
     return null;
   }
 
-  const [signersByEnvelope, fieldsByEnvelope, auditEvents, copyRecipients] =
-    await Promise.all([
-      listSignersForEnvelopeIds([envelopeId], database),
-      listFieldsForEnvelopeIds([envelopeId], database),
-      listAuditEventsForEnvelope(envelopeId, database),
-      listCopyRecipientsForEnvelopeId(envelopeId, database),
-    ]);
+  const [
+    signersByEnvelope,
+    fieldsByEnvelope,
+    auditEvents,
+    copyRecipients,
+    photoStates,
+  ] = await Promise.all([
+    listSignersForEnvelopeIds([envelopeId], database),
+    listFieldsForEnvelopeIds([envelopeId], database),
+    listAuditEventsForEnvelope(envelopeId, database),
+    listCopyRecipientsForEnvelopeId(envelopeId, database),
+    listSignerPhotoStates(envelopeId, database),
+  ]);
   const signers = signersByEnvelope.get(envelopeId) ?? [];
   const fields = fieldsByEnvelope.get(envelopeId) ?? [];
   const fieldCountsBySigner = new Map(
@@ -2361,6 +2416,9 @@ export async function getEnvelopeDetailDataForUser(
       ),
       name: signer.name,
       order: signer.signOrder,
+      ...(photoStates.has(signer.id)
+        ? { photo: { takenAt: photoStates.get(signer.id) ?? null } }
+        : {}),
       role: signer.role ?? "signer",
       status: signerStatus,
       statusDetail: buildDetailSignerStatusDetail(
@@ -2456,6 +2514,7 @@ export async function getDraftSignerStepDataForUser(
         name: signer.name,
         order: signer.signOrder,
         requireEmailCode: checks.get(signer.id)?.requireEmailCode ?? false,
+        requirePhoto: checks.get(signer.id)?.requirePhoto ?? false,
         role: signer.role ?? "signer",
         signatureMeaning: checks.get(signer.id)?.signatureMeaning ?? null,
         step: signingStepOf(signer),
@@ -3933,6 +3992,23 @@ export async function correctSentEnvelopeSigner(
       lastNotifiedAt = nowUnixTimestamp;
     }
 
+    // A photo the previous person took is not this person's: it is queued
+    // for deletion with the correction, and the corrected signer takes
+    // their own. Its record stays in the audit trail.
+    await tx.query(
+      `
+        INSERT INTO pending_file_deletions (storage_key, envelope_id, queued_at)
+        SELECT photo_key, envelope_id, $3
+        FROM signers
+        WHERE id = $1
+          AND envelope_id = $2
+          AND photo_key IS NOT NULL
+          AND status IN ('pending', 'notified')
+        ON CONFLICT (storage_key) DO NOTHING
+      `,
+      [signerId, envelopeId, nowUnixTimestamp],
+    );
+
     const updatedSigner = await tx.query(
       `
         UPDATE signers
@@ -3947,6 +4023,11 @@ export async function correctSentEnvelopeSigner(
           email_code_expires_at = NULL,
           email_code_attempts = 0,
           email_code_sent_at = NULL,
+          photo_key = NULL,
+          photo_sha256 = NULL,
+          photo_taken_at = NULL,
+          photo_face_check = NULL,
+          photo_motion_detected = NULL,
           updated_at = $6
         WHERE id = $7
           AND envelope_id = $8
@@ -4809,6 +4890,7 @@ export async function replaceDraftEnvelopeSigners(
       id: persistedSignerId,
       name: signer.name,
       requireEmailCode: signer.requireEmailCode,
+      requirePhoto: signer.requirePhoto,
       role: signer.role ?? "signer",
       signatureMeaning: signer.signatureMeaning,
       signOrder: index + 1,
@@ -4881,7 +4963,8 @@ export async function replaceDraftEnvelopeSigners(
               require_email_code = COALESCE($9, require_email_code),
               signature_meaning = CASE WHEN $10::boolean THEN $11 ELSE signature_meaning END,
               signing_step = $12,
-              role = $13
+              role = $13,
+              require_photo = COALESCE($14, require_photo)
             WHERE id = $5 AND envelope_id = $6
           `,
           [
@@ -4898,6 +4981,7 @@ export async function replaceDraftEnvelopeSigners(
             signer.signatureMeaning ?? null,
             signer.signingStep,
             signer.role,
+            signer.requirePhoto ?? null,
           ],
         );
 
@@ -4939,9 +5023,10 @@ export async function replaceDraftEnvelopeSigners(
               require_email_code,
               signature_meaning,
               signing_step,
-              role
+              role,
+              require_photo
             ) VALUES (
-              $1, $2, $3, $4, $5, 'pending', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $6, $7, $8, $9, $10, $11, $12
+              $1, $2, $3, $4, $5, 'pending', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, $6, $7, $8, $9, $10, $11, $12, $13
             )
           `,
           [
@@ -4957,6 +5042,7 @@ export async function replaceDraftEnvelopeSigners(
             signer.signatureMeaning ?? null,
             signer.signingStep,
             signer.role,
+            signer.requirePhoto ?? false,
           ],
         );
       }
@@ -5027,6 +5113,7 @@ export async function replaceDraftEnvelopeSigners(
         id: signer.id,
         name: signer.name,
         requireEmailCode: checks.get(signer.id)?.requireEmailCode ?? false,
+        requirePhoto: checks.get(signer.id)?.requirePhoto ?? false,
         role: signer.role ?? "signer",
         signatureMeaning: checks.get(signer.id)?.signatureMeaning ?? null,
         signOrder: signer.signOrder,

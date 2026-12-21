@@ -143,6 +143,9 @@ export const draftSignerSchema = z.object({
   // it, and leaving it out keeps the code already saved.
   accessCode: z.string().trim().min(4).max(64).nullable().optional(),
   requireEmailCode: z.boolean().optional(),
+  // A live photo of the signer, taken with their device's camera before
+  // they can sign (signer-photo.ts). Left out keeps the setting saved.
+  requirePhoto: z.boolean().optional(),
   // What the signature means, for Part 11 envelopes. Null clears it, and
   // leaving it out keeps the one already saved.
   signatureMeaning: z.enum(signatureMeanings).nullable().optional(),
@@ -229,6 +232,7 @@ export const replaceSignersResponseSchema = z.object({
       hasAccessCode: z.boolean(),
       name: nameSchema,
       requireEmailCode: z.boolean(),
+      requirePhoto: z.boolean(),
       role: recipientRoleSchema,
       signatureMeaning: z.enum(signatureMeanings).nullable(),
       signOrder: z.number().int().positive(),

@@ -52,7 +52,7 @@ export default async function SignerPrivacyPage() {
   return (
     <PublicDocumentShell
       description={notice.description}
-      lastUpdated="2026-11-13"
+      lastUpdated="2026-12-21"
       title="Privacy notice for signers"
     >
       <section className="space-y-3">
@@ -91,6 +91,7 @@ export default async function SignerPrivacyPage() {
             address, your browser&apos;s description of itself, and the checks
             you passed (such as an emailed code).
           </li>
+          <li>{notice.photo}</li>
           <li>Records of the emails sent to you about the document.</li>
         </ul>
       </section>

@@ -50,6 +50,8 @@ type SignerChecks = {
   hasAccessCode: boolean;
   removeAccessCode: boolean;
   requireEmailCode: boolean;
+  /** A live photo of the signer, taken with their camera, before signing. */
+  requirePhoto: boolean;
   /** The sender picked "access code" (a saved code or one being typed). */
   wantsAccessCode: boolean;
   /** Part 11 mode: what this signature means (21 CFR 11.50). */
@@ -105,6 +107,7 @@ function createSigner(
     localId,
     removeAccessCode: false,
     requireEmailCode: overrides?.requireEmailCode ?? false,
+    requirePhoto: overrides?.requirePhoto ?? false,
     wantsAccessCode: overrides?.hasAccessCode ?? false,
     name: overrides?.name ?? "",
     role: overrides?.role ?? "signer",
@@ -187,6 +190,7 @@ function buildInitialModel(record?: DraftSignerStepData): InitialModel {
       hasAccessCode: signer.hasAccessCode,
       name: signer.name,
       requireEmailCode: signer.requireEmailCode,
+      requirePhoto: signer.requirePhoto ?? false,
       role: signer.role,
       signatureMeaning: signer.signatureMeaning ?? null,
       signerId: signer.id,
@@ -392,6 +396,7 @@ function buildSignerRequest(
       id: signer.signerId,
       name: signer.name,
       requireEmailCode: signer.requireEmailCode,
+      requirePhoto: signer.requirePhoto,
       // Part 11 mode has no approvers (envelopes.ts).
       role: part11Mode ? "signer" : signer.role,
       signatureMeaning: signer.signatureMeaning,
@@ -775,6 +780,27 @@ function SignerCard({
               ) : null}
             </label>
           ) : null}
+          <label className="flex items-start gap-3 border-t border-(--border) pt-3">
+            <input
+              aria-label={`Signer ${order}: ask for a photo before signing`}
+              checked={signer.requirePhoto}
+              className="mt-0.5 size-4.5 shrink-0 cursor-pointer accent-(--accent)"
+              disabled={disabled}
+              onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                onChecksChange({ requirePhoto: event.target.checked })
+              }
+              type="checkbox"
+            />
+            <span className="grid gap-1">
+              <span>Ask for a photo of the signer before they sign</span>
+              <span className="text-[0.8125rem] leading-5 text-(--secondary)">
+                They take a live photo with their device&apos;s camera; a file
+                from their gallery is not accepted. It is kept with this
+                envelope, named on the certificate, and deleted with it. It does
+                not prove who they are: anyone can look at it later.
+              </span>
+            </span>
+          </label>
         </fieldset>
       </div>
     </li>

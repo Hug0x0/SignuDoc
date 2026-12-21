@@ -183,9 +183,10 @@ async function listFieldImagesForEnvelopeIds(
   const placeholders = envelopeIds
     .map((_, index) => `$${String(index + 1)}`)
     .join(", ");
-  // Drawn signatures, and the PDF revisions of signers who signed through a
-  // signing provider (see provider-signing.ts): files named in rows rather
-  // than kept at a fixed key.
+  // Drawn signatures, the PDF revisions of signers who signed through a
+  // signing provider (see provider-signing.ts), and the photos signers took
+  // of themselves when the sender asked (signer-photo.ts): files named in
+  // rows rather than kept at a fixed key.
   const rows = await queryMany<FieldImageRow>(
     database,
     `
@@ -205,6 +206,11 @@ async function listFieldImagesForEnvelopeIds(
       FROM provider_signing_sessions
       WHERE envelope_id IN (${placeholders})
         AND revision_key <> ''
+      UNION
+      SELECT envelope_id, photo_key
+      FROM signers
+      WHERE envelope_id IN (${placeholders})
+        AND photo_key IS NOT NULL
     `,
     envelopeIds,
   );

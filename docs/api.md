@@ -151,7 +151,10 @@ Things to know:
   `maxItems` in `/api/v1/openapi.json` says), and up to 10 `copyRecipients`
   (`name`, `email`) who get the finished document.
   `accessCode` and `requireEmailCode: true` add the same extra checks the web
-  app offers. On a Part 11 install, give each signer a `signatureMeaning`
+  app offers. `requirePhoto: true` asks the signer for a live photo of
+  themselves, taken with their device's camera, before they can sign (see
+  [Signer photo](signer-photo.md)); the photo is never returned by the API,
+  only each signer's `photoRequired` and `photoTakenAt`. On a Part 11 install, give each signer a `signatureMeaning`
   (`approval`, `review`, `responsibility` or `authorship`) before sending.
 - **Two signers may share an email address**, such as a couple with one
   inbox, when their names differ. They sign one after the other: two
@@ -526,9 +529,14 @@ Put `url` in a frame on the page at `origin`, exactly as it came, with its
 <iframe
   src="https://sign.example.com/embed/sign/…?origin=https%3A%2F%2Fapp.example.com"
   title="Sign your agreement"
+  allow="camera"
   style="width: 100%; height: 800px; border: 0"
 ></iframe>
 ```
+
+- `allow="camera"` is needed only when a signer was sent with
+  `requirePhoto: true`: they take a photo of themselves before signing, and
+  without it the browser refuses the camera and they cannot sign.
 
 - `origin` must be one of the allowed sites, and the page opens only inside
   a frame on that site: browsers refuse to show it anywhere else.

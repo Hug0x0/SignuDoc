@@ -96,6 +96,7 @@ import {
   buildEnvelopeCertificateKey,
   buildEnvelopeSignedPdfKey,
   buildSignatureImageKey,
+  buildSignerPhotoKey,
 } from "./services/storage-keys.ts";
 import {
   createStorageService,
@@ -146,6 +147,12 @@ import {
   signingStepOf,
 } from "./signing-steps.ts";
 import { type DateFormat, formatSigningDate } from "./signing-date.ts";
+import {
+  parseSignerPhotoDataUrl,
+  SignerPhotoInputError,
+  signerPhotoRequestSchema,
+} from "./signer-photo.ts";
+import type { SignerPhotoFaceCheck } from "./signer-photo-analysis.ts";
 
 export type SigningRequestMeta = {
   ipAddress?: string | null;
@@ -363,6 +370,10 @@ function getSigningSubmitUrl(token: string): string {
 
 function getSigningConsentUrl(token: string): string {
   return `/api/signing/${encodeURIComponent(token)}/consent`;
+}
+
+function getSigningPhotoUrl(token: string): string {
+  return `/api/signing/${encodeURIComponent(token)}/photo`;
 }
 
 function getSigningApproveUrl(token: string): string {
@@ -1128,6 +1139,8 @@ function buildSignedAuditEvent(input: {
   embedded?: { apiKeyName: string | null; origin: string | null } | null;
   envelopeId: string;
   part11?: Part11SignatureRecord | null;
+  /** The photo the signer took first, when the sender asked for one. */
+  photo?: SignerPhotoRecord | null;
   providerSignature?: ProviderSignatureEvidence | null;
   signatureMethods: readonly string[];
   requestMeta: SigningRequestMeta;
@@ -1159,6 +1172,7 @@ function buildSignedAuditEvent(input: {
       timezoneOffsetMinutes: input.timezoneOffsetMinutes,
       ...(input.embedded ? { embedded: input.embedded } : {}),
       ...(input.part11 ? { part11: input.part11 } : {}),
+      ...(input.photo ? { photo: input.photo } : {}),
       ...(input.providerSignature
         ? { providerSignature: input.providerSignature }
         : {}),
@@ -1474,6 +1488,249 @@ function signerAuditMetadata(context: ResolvedSigningContext) {
     signerId: context.signer.id,
     signerName: context.signer.name,
     signerOrder: context.signer.signOrder,
+  };
+}
+
+/** What the audit trail keeps about the photo a signer took. */
+type SignerPhotoRecord = {
+  faceCheck: SignerPhotoFaceCheck;
+  motionDetected: boolean;
+  sha256: string;
+  takenAt: number;
+};
+
+/**
+ * Refuses to go on when the sender asked for a photo of this signer and
+ * none was taken. Returns the photo, for the record of the signature, or
+ * null when none was asked for.
+ */
+async function assertSignerPhotoTaken(
+  context: ResolvedSigningContext,
+  state: SignerCheckState,
+  database: DbExecutor,
+): Promise<SignerPhotoRecord | null> {
+  if (!state.requirePhoto) {
+    return null;
+  }
+
+  const photo = await queryOne<{
+    faceCheck: SignerPhotoFaceCheck | null;
+    motionDetected: boolean | null;
+    sha256: string | null;
+    takenAt: number | null;
+  }>(
+    database,
+    `
+      SELECT
+        photo_face_check AS "faceCheck",
+        photo_motion_detected AS "motionDetected",
+        photo_sha256 AS "sha256",
+        photo_taken_at AS "takenAt"
+      FROM signers
+      WHERE id = $1 AND photo_key IS NOT NULL
+    `,
+    [context.signer.id],
+  );
+
+  if (!photo?.sha256 || photo.takenAt === null || !photo.faceCheck) {
+    throw new SigningMutationError(
+      "The sender asked for a photo of you before you sign. Take the photo, then finish.",
+      409,
+    );
+  }
+
+  return {
+    faceCheck: photo.faceCheck,
+    motionDetected: photo.motionDetected === true,
+    sha256: photo.sha256,
+    takenAt: Number(photo.takenAt),
+  };
+}
+
+export type SignerPhotoResult = {
+  faceCheck: SignerPhotoFaceCheck;
+  motionDetected: boolean;
+  sha256: string;
+  takenAt: number;
+};
+
+/**
+ * Keeps the photo a signer took of themselves, when the sender asked for
+ * one: checked (signer-photo.ts), stored with the envelope's files, and
+ * recorded in the audit trail with its SHA-256 and what the signer's
+ * browser checked. A retake replaces the photo; the one it replaces is
+ * deleted.
+ */
+export async function recordSignerPhoto(
+  token: string,
+  input: unknown,
+  {
+    database = getDb(),
+    requestMeta = {},
+    storageService: givenStorageService,
+    verifiedMethods = [],
+  }: Pick<
+    SubmitSigningOptions,
+    "database" | "requestMeta" | "storageService" | "verifiedMethods"
+  > = {},
+): Promise<SignerPhotoResult> {
+  const parsed = signerPhotoRequestSchema.parse(input);
+  const context = await resolveSigningContext(token, { database });
+  const { state } = await assertSignerChecksPassed(
+    context,
+    verifiedMethods,
+    database,
+  );
+
+  if (!state.requirePhoto) {
+    throw new SigningMutationError("No photo was asked for.", 400);
+  }
+
+  let photo: ReturnType<typeof parseSignerPhotoDataUrl>;
+
+  try {
+    photo = parseSignerPhotoDataUrl(parsed.imageDataUrl);
+  } catch (error) {
+    if (error instanceof SignerPhotoInputError) {
+      throw new SigningMutationError(error.message, 400);
+    }
+
+    throw error;
+  }
+
+  const storageService = givenStorageService ?? createStorageService();
+  const signerId = context.signer.id!;
+  const photoId = randomUUID();
+  const key = buildSignerPhotoKey({
+    envelopeId: context.envelope.id,
+    extension: photo.extension,
+    photoId,
+    signerId,
+    userId: context.envelope.userId,
+  });
+  const takenAt = Math.floor(Date.now() / 1000);
+  const presentedTokenHash = hashOpaqueToken(token);
+
+  await storageService.putObject({
+    body: photo.body,
+    contentType: photo.contentType,
+    key,
+  });
+
+  let replacedKey: string | null = null;
+
+  try {
+    await withTransaction(async (tx) => {
+      const current = await queryOne<{ photoKey: string | null }>(
+        tx,
+        `
+          SELECT photo_key AS "photoKey"
+          FROM signers
+          WHERE id = $1
+            AND envelope_id = $2
+            AND status = 'notified'
+            AND signing_token_hash = $3
+          FOR NO KEY UPDATE
+        `,
+        [signerId, context.envelope.id, presentedTokenHash],
+      );
+
+      if (!current) {
+        throw new SigningMutationError(
+          "This signing link is no longer active.",
+          409,
+        );
+      }
+
+      replacedKey = current.photoKey;
+
+      await tx.query(
+        `
+          UPDATE signers
+          SET
+            photo_key = $1,
+            photo_sha256 = $2,
+            photo_taken_at = $3,
+            photo_face_check = $4,
+            photo_motion_detected = $5
+          WHERE id = $6
+        `,
+        [
+          key,
+          photo.sha256,
+          takenAt,
+          parsed.faceCheck,
+          parsed.motionDetected,
+          signerId,
+        ],
+      );
+
+      // The photo it replaces is queued for deletion with this change, so
+      // it is deleted even if removing it just below fails.
+      if (replacedKey) {
+        await tx.query(
+          `
+            INSERT INTO pending_file_deletions (storage_key, envelope_id, queued_at)
+            VALUES ($1, $2, $3)
+            ON CONFLICT (storage_key) DO NOTHING
+          `,
+          [replacedKey, context.envelope.id, takenAt],
+        );
+      }
+
+      await recordAuditEvent(
+        {
+          actorEmail: context.signer.email,
+          actorType: "signer",
+          createdAt: takenAt,
+          envelopeId: context.envelope.id,
+          event: "photo_captured",
+          ipAddress: requestMeta.ipAddress ?? null,
+          metadata: {
+            ...signerAuditMetadata(context),
+            byteLength: photo.body.byteLength,
+            contentType: photo.contentType,
+            faceCheck: parsed.faceCheck,
+            height: photo.height,
+            motionDetected: parsed.motionDetected,
+            photoId,
+            ...(replacedKey ? { retake: true } : {}),
+            sha256: photo.sha256,
+            width: photo.width,
+          },
+          userAgent: requestMeta.userAgent ?? null,
+        },
+        tx,
+      );
+    }, database);
+  } catch (error) {
+    await storageService.deleteObject(key).catch((deleteError: unknown) => {
+      console.error("Failed to delete an unsaved signer photo:", deleteError);
+    });
+
+    throw error;
+  }
+
+  const replaced: string | null = replacedKey;
+
+  if (replaced && replaced !== key) {
+    try {
+      await storageService.deleteObject(replaced);
+      await database.query(
+        `DELETE FROM pending_file_deletions WHERE storage_key = $1`,
+        [replaced],
+      );
+    } catch (error) {
+      // Still queued: the daily cleanup deletes it.
+      console.error("Failed to delete a replaced signer photo:", error);
+    }
+  }
+
+  return {
+    faceCheck: parsed.faceCheck,
+    motionDetected: parsed.motionDetected,
+    sha256: photo.sha256,
+    takenAt,
   };
 }
 
@@ -2253,6 +2510,12 @@ export async function getSigningPayloadForToken(
     envelopeTitle: context.envelope.title,
     pageCount: context.envelope.pageCount,
     pages: context.pages,
+    photo: checkState.requirePhoto
+      ? {
+          captureUrl: getSigningPhotoUrl(token),
+          takenAt: checkState.photoTakenAt,
+        }
+      : null,
     part11:
       context.envelope.part11 && context.signer.signatureMeaning
         ? {
@@ -2931,6 +3194,11 @@ async function submitSigningOnce(
     );
   }
 
+  const signerPhoto = await assertSignerPhotoTaken(
+    context,
+    signerChecks.state,
+    database,
+  );
   const emailService = givenEmailService ?? createLazyEmailService();
   const part11Signature = await reauthenticatePart11Signer(
     context,
@@ -2993,6 +3261,7 @@ async function submitSigningOnce(
       embedded,
       envelopeId: context.envelope.id,
       part11: part11Signature,
+      photo: signerPhoto,
       providerSignature: providerSignature?.evidence ?? null,
       signatureMethods: [
         ...new Set(
@@ -3646,6 +3915,8 @@ export async function prepareSignerSubmission(
       409,
     );
   }
+
+  await assertSignerPhotoTaken(context, signerChecks.state, database);
 
   const { currentSignerId, drawnSignatureUploads, fieldUpdates } =
     buildSignerSubmission(context, parsedInput, submittedAt);

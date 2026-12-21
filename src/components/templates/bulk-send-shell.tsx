@@ -42,6 +42,7 @@ type BulkSendRequest = {
   expiresInDays: number;
   reminderIntervalDays: number | null;
   requireEmailCode: boolean;
+  requirePhoto?: boolean;
   signatureMeaning: SignatureMeaning | null;
 };
 
@@ -134,6 +135,7 @@ export function BulkSendShell({
     requestKey: null,
   });
   const [requireEmailCode, setRequireEmailCode] = useState(false);
+  const [requirePhoto, setRequirePhoto] = useState(false);
   const [signatureMeaning, setSignatureMeaning] = useState<
     SignatureMeaning | ""
   >("");
@@ -182,6 +184,7 @@ export function BulkSendShell({
     expiresInDays: deadlineDays,
     reminderIntervalDays: reminderDays,
     requireEmailCode,
+    ...(requirePhoto ? { requirePhoto: true } : {}),
     signatureMeaning: signatureMeaning || null,
   };
   const requestKey = bulkSendPreviewKey({
@@ -191,6 +194,7 @@ export function BulkSendShell({
     expiresInDays: deadlineDays,
     reminderIntervalDays: reminderDays,
     requireEmailCode,
+    requirePhoto,
     signatureMeaning: signatureMeaning || null,
   });
   // A check that finishes after the inputs changed describes a different
@@ -513,6 +517,15 @@ export function BulkSendShell({
                 }
               />
               Email a one-time code when each signer opens the link
+            </label>
+            <label className="flex items-start gap-3 text-sm leading-6 text-(--secondary)">
+              <Checkbox
+                checked={requirePhoto}
+                className="mt-1"
+                onCheckedChange={(checked) => setRequirePhoto(checked === true)}
+              />
+              Ask each signer for a live photo of themselves, taken with their
+              device&apos;s camera, before they sign
             </label>
             {part11Mode ? (
               <label className="grid max-w-md gap-1.5">

@@ -8,6 +8,41 @@ release says when it does.
 
 ## [Unreleased]
 
+### Sending and signing
+
+- A sender can ask a signer for a live photo of themselves before they
+  sign: **Ask for a photo of the signer before they sign** on the signers
+  page, `requirePhoto` on a signer in the API, and one box for a whole bulk
+  send. Once the document is open, the signer takes the photo with their
+  device's camera (no file from a gallery) and can take it again until they
+  finish; signing is refused on the server without it. Their browser checks
+  that the picture is not blank and that it changed between two frames a
+  second apart, and, only where the browser has a face detector, that it
+  shows one face. The photo is stored with the envelope, deleted with it,
+  and viewable from the envelope page by the people who can see the
+  envelope. The audit trail and the certificate give when it was taken, its
+  SHA-256, and which checks ran ("face detection: not available in the
+  signer's browser" where none could). The server cannot check the face and
+  nothing recognises it. The API and webhooks show each signer's
+  `photoRequired` and `photoTakenAt`, never the photo. Embedded signing
+  works when the frame has `allow="camera"`. See
+  [docs/signer-photo.md](docs/signer-photo.md). (Issue #354.)
+- Signing pages now send `Permissions-Policy: camera=(self)`, for the
+  photo; every other page keeps the camera off.
+- The built-in privacy notice for signers mentions the photo a sender may
+  ask for.
+
+### Upgrading
+
+This release adds one non-breaking migration:
+
+- `20261221120000_signer_photo.sql` adds `signers.require_photo` and the
+  `signers.photo_*` columns for the photo a signer took, and the
+  `photo_captured` audit event.
+
+On Vercel the production build applies it. On other hosts, run
+`npm run db:migrate` as on every deploy.
+
 ## [0.9.9] - 2026-12-08
 
 Thai works from end to end, senders can group checkboxes with a rule, signers

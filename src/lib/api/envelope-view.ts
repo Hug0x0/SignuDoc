@@ -29,6 +29,10 @@ export type ApiSigner = {
   id: string;
   name: string;
   order: number;
+  /** The sender asked for a live photo of this signer before signing. */
+  photoRequired: boolean;
+  /** When the signer took it. The photo itself is never in the API. */
+  photoTakenAt: string | null;
   ref: string | null;
   /**
    * "approver" for someone who approves or rejects instead of signing. An
@@ -96,6 +100,8 @@ type SignerRow = {
   envelopeId: string;
   id: string;
   name: string;
+  photoTakenAt?: number | null;
+  requirePhoto?: boolean;
   role: "cc" | RecipientRole;
   signedAt: number | null;
   signingStep: number | null;
@@ -148,6 +154,8 @@ async function readSigners(
         s.declined_at AS "declinedAt",
         s.decline_reason AS "declineReason",
         s.api_ref AS "apiRef",
+        s.require_photo AS "requirePhoto",
+        s.photo_taken_at AS "photoTakenAt",
         (
           SELECT min(a.created_at)
           FROM audit_events a
@@ -219,6 +227,8 @@ export function toApiEnvelope(
         id: signer.id,
         name: signer.name,
         order: signer.signOrder,
+        photoRequired: signer.requirePhoto === true,
+        photoTakenAt: isoTime(signer.photoTakenAt),
         ref: signer.apiRef,
         role: signer.role === "approver" ? "approver" : "signer",
         signedAt: isoTime(signer.signedAt),

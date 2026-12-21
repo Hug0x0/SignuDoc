@@ -368,6 +368,11 @@ async function createFakeDb(initial: {
       return queryResult([], 0);
     }
 
+    // No signer here was asked for a photo.
+    if (sql.includes("FROM signers WHERE envelope_id = $1 AND require_photo")) {
+      return queryResult([], 0);
+    }
+
     throw new Error(`Unexpected SQL in embedded-reminders.test.ts: ${sql}`);
   }
 

@@ -145,6 +145,11 @@ export function buildOpenApiDocument(
                     type: "string",
                   },
                   requireEmailCode: { type: "boolean" },
+                  requirePhoto: {
+                    description:
+                      'Ask the signer for a live photo of themselves, taken with their device\'s camera, before they can sign. The photo is kept with the envelope and named by its SHA-256 on the certificate; it is never returned by the API. With delivery embedded, the frame needs allow="camera".',
+                    type: "boolean",
+                  },
                   signatureMeaning: {
                     description: "Part 11 installs only.",
                     enum: [...signatureMeanings],
@@ -354,6 +359,16 @@ export function buildOpenApiDocument(
             id: { type: "string" },
             name: { type: "string" },
             order: { type: "integer" },
+            photoRequired: {
+              description:
+                "The sender asked for a live photo of this signer before signing.",
+              type: "boolean",
+            },
+            photoTakenAt: {
+              ...isoTime,
+              description:
+                "When the signer took the photo asked for. The photo itself is never returned.",
+            },
             ref: { type: ["string", "null"] },
             role: {
               description:

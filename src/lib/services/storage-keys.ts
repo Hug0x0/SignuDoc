@@ -161,6 +161,26 @@ export function buildSignatureImageKey(
   );
 }
 
+/**
+ * The photo a signer took of themselves before signing, when the sender
+ * asked for one (signer-photo.ts). A key of its own for each photo, so a
+ * retake never overwrites a file another request is still reading, and the
+ * replaced one can be queued for deletion by name.
+ */
+export function buildSignerPhotoKey(
+  input: EnvelopeStorageIdentity & {
+    extension: "jpg" | "png";
+    photoId: string;
+    signerId: string;
+  },
+): string {
+  return path.posix.join(
+    buildEnvelopePrefix(input),
+    "photos",
+    `${input.signerId}-${input.photoId}.${input.extension}`,
+  );
+}
+
 export function getRecipientCertificateKey(evidenceKey: string): string {
   const normalizedKey = evidenceKey.trim().replaceAll("\\", "/");
 

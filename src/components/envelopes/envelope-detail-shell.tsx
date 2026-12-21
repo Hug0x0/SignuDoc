@@ -88,6 +88,8 @@ type EnvelopeDetailSigner = {
   metaLabel: string;
   name: string;
   order: number;
+  /** Set when the sender asked for a live photo of this signer. */
+  photo?: { takenAt: number | null };
   /** An approver's "signed" is shown as approved, "declined" as rejected. */
   role?: "approver" | "signer";
   status: SignerStatus;
@@ -1017,6 +1019,30 @@ export function EnvelopeDetailShell({
                       <p className="mt-2 text-sm leading-6 text-(--secondary)">
                         {signer.metaLabel}
                       </p>
+                      {signer.photo ? (
+                        <p className="mt-1 text-sm leading-6 text-(--secondary)">
+                          {signer.photo.takenAt !== null ? (
+                            <>
+                              Photo taken{" "}
+                              <LocalTime
+                                format="shortDate"
+                                timestamp={signer.photo.takenAt}
+                              />
+                              {" · "}
+                              <a
+                                className="font-semibold text-(--accent) underline-offset-2 hover:underline"
+                                href={`/api/envelopes/${encodeURIComponent(envelopeId)}/signers/${encodeURIComponent(signer.id)}/photo`}
+                                rel="noopener"
+                                target="_blank"
+                              >
+                                View photo
+                              </a>
+                            </>
+                          ) : (
+                            "Asked to take a photo before signing"
+                          )}
+                        </p>
+                      ) : null}
                     </div>
                   </div>
                 </li>

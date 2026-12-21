@@ -52,6 +52,7 @@ import {
   type SignatureMode,
   type SignatureModeTabsPrimitives,
 } from "@/components/signing/signature-mode-tabs";
+import { SignerPhotoCapture } from "@/components/signing/signer-photo-capture";
 import { SigningStateScreen } from "@/components/signing/signing-state-screen";
 import {
   type SigningCurrentField,
@@ -658,6 +659,15 @@ export function SigningLiveShell({
   const consentAtFinish =
     record.disclosure.atFinish && !isApprover && !part11 && !providerSignature;
   const needsConsentAtFinish = needsConsent && consentAtFinish;
+  // The sender asked for a live photo of the signer: taken once the
+  // document is open (and, when asked first, after the agreement), before
+  // anything can be filled in. The server refuses to finish without it.
+  const photoRequest = record.photo ?? null;
+  const [photoTakenAt, setPhotoTakenAt] = useState(
+    photoRequest?.takenAt ?? null,
+  );
+  const [isRetakingPhoto, setIsRetakingPhoto] = useState(false);
+  const needsPhoto = photoRequest !== null && photoTakenAt === null;
   const isReauthReady =
     part11 === null ||
     (isMeaningConfirmed &&
@@ -819,6 +829,7 @@ export function SigningLiveShell({
   const overfilledCheckboxGroup =
     checkboxGroupProblem?.kind === "too_many" ? checkboxGroupProblem : null;
   const canFinish =
+    !needsPhoto &&
     remainingFields === 0 &&
     invalidNumberCount === 0 &&
     tooLongFields.length === 0 &&
@@ -1283,6 +1294,25 @@ export function SigningLiveShell({
             {record.senderName} asks you to review &ldquo;{record.envelopeTitle}
             &rdquo; and approve or reject it. You have nothing to fill in, and
             nothing of yours is added to the document.
+          </div>
+        ) : null}
+        {photoRequest && photoTakenAt !== null ? (
+          <div
+            className="notice notice-accent flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+            role="status"
+          >
+            <span>
+              Your photo was taken. It is kept with this document&apos;s
+              records.
+            </span>
+            <button
+              className="btn-quiet shrink-0"
+              disabled={isSubmitting}
+              onClick={() => setIsRetakingPhoto(true)}
+              type="button"
+            >
+              Take it again
+            </button>
           </div>
         ) : null}
         {signatureProblem && providerSignature ? (
@@ -1780,6 +1810,50 @@ export function SigningLiveShell({
                     ? "Finishing..."
                     : "Finish signing"}
             </ShellButton>
+          </div>
+        </DialogFrame>
+      ) : null}
+
+      {photoRequest &&
+      (needsPhoto || isRetakingPhoto) &&
+      !(needsConsent && !consentAtFinish) &&
+      !isDeclineDialogOpen ? (
+        <DialogFrame
+          description={`${record.senderName} asks for a photo of you before you ${isApprover ? "approve" : "sign"} "${record.envelopeTitle}".`}
+          onClose={() => {
+            if (!needsPhoto) {
+              setIsRetakingPhoto(false);
+            }
+          }}
+          title="Take a photo of yourself"
+        >
+          <SignerPhotoCapture
+            captureUrl={photoRequest.captureUrl}
+            embedded={embedOrigin !== null}
+            onSaved={({ takenAt }) => {
+              setPhotoTakenAt(takenAt);
+              setIsRetakingPhoto(false);
+            }}
+          />
+          <div className="flex flex-col-reverse gap-3 border-t border-(--border) pt-4 sm:flex-row sm:justify-end">
+            {needsPhoto ? (
+              <ShellButton
+                onClick={() => {
+                  setDeclineError(null);
+                  setIsDeclineDialogOpen(true);
+                }}
+                variant="secondary"
+              >
+                {isApprover ? "Reject" : "Decline"}
+              </ShellButton>
+            ) : (
+              <ShellButton
+                onClick={() => setIsRetakingPhoto(false)}
+                variant="secondary"
+              >
+                Keep the photo I took
+              </ShellButton>
+            )}
           </div>
         </DialogFrame>
       ) : null}

@@ -22,6 +22,11 @@ import { isProduction, resolveAuthSecret } from "./utils/env.ts";
 //   when the envelope was sent.
 //
 // Passing a check sets a cookie for this link only, valid for a few hours.
+//
+// A sender can also ask for a live photo of the signer (require_photo; see
+// signer-photo.ts). It is not one of these checks: it proves nothing about
+// who holds the link, so it sets no cookie. It is taken once the document
+// is open, before the signer can finish, and kept on the signer's row.
 
 export const signerCheckMethods = [
   "access_code",
@@ -45,7 +50,11 @@ export type SignerCheckState = {
   emailCodeExpiresAt: number | null;
   emailCodeHash: string | null;
   emailCodeSentAt: number | null;
+  /** When the signer took the photo the sender asked for, if they have. */
+  photoTakenAt: number | null;
   requireEmailCode: boolean;
+  /** The sender asked for a live photo of the signer before signing. */
+  requirePhoto: boolean;
 };
 
 export async function getSignerCheckState(
@@ -63,7 +72,9 @@ export async function getSignerCheckState(
         email_code_expires_at AS "emailCodeExpiresAt",
         email_code_hash AS "emailCodeHash",
         email_code_sent_at AS "emailCodeSentAt",
-        require_email_code AS "requireEmailCode"
+        photo_taken_at AS "photoTakenAt",
+        require_email_code AS "requireEmailCode",
+        require_photo AS "requirePhoto"
       FROM signers
       WHERE id = $1
     `,
@@ -79,7 +90,9 @@ export async function getSignerCheckState(
       emailCodeExpiresAt: null,
       emailCodeHash: null,
       emailCodeSentAt: null,
+      photoTakenAt: null,
       requireEmailCode: false,
+      requirePhoto: false,
     }
   );
 }

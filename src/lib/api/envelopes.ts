@@ -86,6 +86,8 @@ const apiSignerSchema = z.object({
   name: nameSchema,
   ref: refSchema,
   requireEmailCode: z.boolean().optional(),
+  // A live photo of the signer before signing; see docs/signer-photo.md.
+  requirePhoto: z.boolean().optional(),
   signatureMeaning: z.enum(signatureMeanings).optional(),
   // The step of the signing order, as in the web app: signers who share a
   // step sign at the same time. Given for every signer or for none; left
@@ -289,6 +291,7 @@ export async function createEnvelopeForApi(
           email: signer.email,
           name: signer.name,
           requireEmailCode: signer.requireEmailCode,
+          requirePhoto: signer.requirePhoto,
           signatureMeaning: signer.signatureMeaning,
           signingStep: signer.step,
           signOrder: index + 1,

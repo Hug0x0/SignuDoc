@@ -88,6 +88,7 @@ export function bulkSendPreviewKey(input: {
   expiresInDays: number;
   reminderIntervalDays: number | null;
   requireEmailCode: boolean;
+  requirePhoto?: boolean;
   signatureMeaning: string | null;
 }): string {
   return JSON.stringify({
@@ -97,6 +98,8 @@ export function bulkSendPreviewKey(input: {
     expiresInDays: input.expiresInDays,
     reminderIntervalDays: input.reminderIntervalDays,
     requireEmailCode: input.requireEmailCode,
+    // Only when asked, so keys from before the photo option stay the same.
+    ...(input.requirePhoto ? { requirePhoto: true } : {}),
     signatureMeaning: input.signatureMeaning,
   });
 }

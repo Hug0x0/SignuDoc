@@ -130,6 +130,13 @@ function createMockDetailDb(input: {
         return queryResult(input.fields);
       }
 
+      // No signer here was asked for a photo.
+      if (
+        sql.includes("FROM signers WHERE envelope_id = $1 AND require_photo")
+      ) {
+        return queryResult([]);
+      }
+
       if (sql.includes("FROM audit_events")) {
         return queryResult([]);
       }

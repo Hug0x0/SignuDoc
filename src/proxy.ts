@@ -2,19 +2,8 @@ import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
 
 import { frameAncestorsFor } from "@/lib/embed-origin";
+import { permissionsPolicyFor } from "@/lib/security/permissions-policy";
 import { supportsDirectUploads } from "@/lib/services/storage/driver";
-
-const DEFAULT_PERMISSIONS_POLICY = [
-  "accelerometer=()",
-  "camera=()",
-  "geolocation=()",
-  "gyroscope=()",
-  "microphone=()",
-  "payment=()",
-  "publickey-credentials-get=()",
-  "serial=()",
-  "usb=()",
-].join(", ");
 
 function isProductionEnvironment() {
   return process.env.NODE_ENV === "production";
@@ -143,7 +132,7 @@ function applySecurityHeaders(
   policy: { contentSecurityPolicy: string; frameAncestors: string },
 ) {
   response.headers.set("Content-Security-Policy", policy.contentSecurityPolicy);
-  response.headers.set("Permissions-Policy", DEFAULT_PERMISSIONS_POLICY);
+  response.headers.set("Permissions-Policy", permissionsPolicyFor(pathname));
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   response.headers.set("X-Content-Type-Options", "nosniff");
 
