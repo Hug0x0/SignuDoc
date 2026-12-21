@@ -360,6 +360,35 @@ export const en = {
   "live.answerTooLong":
     "This answer is too long to fit in its box on the document. Shorten it to {max} characters or fewer.",
   "live.tickTheBox": "Tick the box",
+  "consentDialog.disclosureRegion":
+    "Electronic records and signatures disclosure",
+  "field.summary.checkboxes": "Checkboxes",
+  "live.groupProgress": "{rule} · {count} ticked",
+  "live.noFieldsOnPage": "No fields on this page",
+  "modal.rememberSignature": "Save this signature to my account",
+  "modal.savedAlt": "Your saved signature",
+  "modal.savedNote": "Kept from your last signature for this email address.",
+  "modal.savedTab": "Saved",
+  "modal.uploadChoose": "Choose a signature image",
+  "modal.uploadHint":
+    "A photo or scan of your signature, dark ink on light paper",
+  "modal.uploadReadError": "We couldn't read this image. Choose another file.",
+  "modal.uploadTab": "Upload",
+  "modal.uploadedAlt": "Uploaded signature",
+  "selection.all": "Tick every box",
+  "selection.atLeast": {
+    one: "Tick at least {count} box",
+    other: "Tick at least {count} boxes",
+  },
+  "selection.atMost": {
+    one: "Tick at most {count} box",
+    other: "Tick at most {count} boxes",
+  },
+  "selection.exactly": {
+    one: "Tick exactly {count} box",
+    other: "Tick exactly {count} boxes",
+  },
+  "selection.problem": "{rule} in each checkbox group.",
   "live.checked": "Checked",
   "live.chooseOne": "Choose one",
   "live.currentSigner": "Current signer",
@@ -880,6 +909,36 @@ export const es: Partial<Record<SignerMessageKey, Message>> = {
   "live.answerTooLong":
     "Esta respuesta es demasiado larga para caber en su casilla del documento. Acórtela a {max} caracteres o menos.",
   "live.tickTheBox": "Marque la casilla",
+  "consentDialog.disclosureRegion":
+    "Aviso sobre registros y firmas electrónicos",
+  "field.summary.checkboxes": "Casillas",
+  "live.groupProgress": "{rule} · {count} marcadas",
+  "live.noFieldsOnPage": "No hay campos en esta página",
+  "modal.rememberSignature": "Guardar esta firma en mi cuenta",
+  "modal.savedAlt": "Su firma guardada",
+  "modal.savedNote":
+    "Conservada de su última firma con esta dirección de correo.",
+  "modal.savedTab": "Guardada",
+  "modal.uploadChoose": "Elegir una imagen de la firma",
+  "modal.uploadHint":
+    "Una foto o un escaneo de su firma, con tinta oscura sobre papel claro",
+  "modal.uploadReadError": "No pudimos leer esta imagen. Elija otro archivo.",
+  "modal.uploadTab": "Subir",
+  "modal.uploadedAlt": "Firma subida",
+  "selection.all": "Marque todas las casillas",
+  "selection.atLeast": {
+    one: "Marque al menos {count} casilla",
+    other: "Marque al menos {count} casillas",
+  },
+  "selection.atMost": {
+    one: "Marque como máximo {count} casilla",
+    other: "Marque como máximo {count} casillas",
+  },
+  "selection.exactly": {
+    one: "Marque exactamente {count} casilla",
+    other: "Marque exactamente {count} casillas",
+  },
+  "selection.problem": "{rule} en cada grupo de casillas.",
   "live.checked": "Marcada",
   "live.chooseOne": "Elija una opción",
   "live.currentSigner": "Firmante actual",

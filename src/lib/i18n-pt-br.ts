@@ -363,6 +363,37 @@ export const ptBR: Partial<Record<SignerMessageKey, Message>> = {
   "live.answerTooLong":
     "Esta resposta é longa demais para caber no seu campo no documento. Reduza-a para {max} caracteres ou menos.",
   "live.tickTheBox": "Marque a caixa",
+  "consentDialog.disclosureRegion":
+    "Aviso sobre registros e assinaturas eletrônicos",
+  "field.summary.checkboxes": "Caixas de seleção",
+  "live.groupProgress": "{rule} · {count} marcadas",
+  "live.noFieldsOnPage": "Nenhum campo nesta página",
+  "modal.rememberSignature": "Salvar esta assinatura na minha conta",
+  "modal.savedAlt": "Sua assinatura salva",
+  "modal.savedNote":
+    "Mantida da sua última assinatura com este endereço de e-mail.",
+  "modal.savedTab": "Salva",
+  "modal.uploadChoose": "Escolher uma imagem da assinatura",
+  "modal.uploadHint":
+    "Uma foto ou digitalização da sua assinatura, com tinta escura em papel claro",
+  "modal.uploadReadError":
+    "Não conseguimos ler esta imagem. Escolha outro arquivo.",
+  "modal.uploadTab": "Enviar",
+  "modal.uploadedAlt": "Assinatura enviada",
+  "selection.all": "Marque todas as caixas",
+  "selection.atLeast": {
+    one: "Marque pelo menos {count} caixa",
+    other: "Marque pelo menos {count} caixas",
+  },
+  "selection.atMost": {
+    one: "Marque no máximo {count} caixa",
+    other: "Marque no máximo {count} caixas",
+  },
+  "selection.exactly": {
+    one: "Marque exatamente {count} caixa",
+    other: "Marque exatamente {count} caixas",
+  },
+  "selection.problem": "{rule} em cada grupo de caixas de seleção.",
   "live.checked": "Marcado",
   "live.chooseOne": "Escolha uma opção",
   "live.currentSigner": "Signatário atual",

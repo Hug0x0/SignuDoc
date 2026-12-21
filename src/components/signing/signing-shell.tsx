@@ -26,8 +26,10 @@ type SigningShellProps = {
   /** The language the organization chose for its signers. */
   locale?: SignerLocale;
   record?: SigningPayload;
+  savedSignature?: string | null;
   /** Set when the signer came back from a signing provider without signing. */
   signatureProblem?: ProviderSignatureProblem | null;
+  canRememberSignature?: boolean;
   token: string;
   verification?: SigningVerificationState;
 };
@@ -67,7 +69,9 @@ export function SigningShell({
   initialState,
   locale = "en",
   record,
+  savedSignature = null,
   signatureProblem,
+  canRememberSignature = false,
   token,
   verification,
 }: SigningShellProps) {
@@ -77,7 +81,9 @@ export function SigningShell({
         embedOrigin={embedOrigin}
         locale={locale}
         record={record}
+        savedSignature={savedSignature}
         signatureProblem={signatureProblem}
+        canRememberSignature={canRememberSignature}
       />
     );
   }

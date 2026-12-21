@@ -49,6 +49,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 import {
   SignatureModeTabs,
+  type SignatureMode,
   type SignatureModeTabsPrimitives,
 } from "@/components/signing/signature-mode-tabs";
 import { SigningStateScreen } from "@/components/signing/signing-state-screen";
@@ -59,24 +60,39 @@ import {
 } from "@/lib/schemas/signing";
 import { type SigningSubmission } from "@/lib/schemas/field";
 import { MAX_DECLINE_REASON_LENGTH } from "@/lib/schemas/signer";
-import { countAnswerableFields, isNumberEntry } from "@/lib/field-choices";
+import {
+  countAnswerableFields,
+  describeCheckboxGroupProblem,
+  describeSelectionRule,
+  isGroupedCheckbox,
+  isNumberEntry,
+  judgeCheckboxGroups,
+  selectionBounds,
+} from "@/lib/field-choices";
+import { typedSignatureFontFamily } from "@/app/fonts";
 import { getInitials } from "@/lib/initials";
+import {
+  SignatureImageError,
+  signatureImageFromFile,
+} from "@/lib/signature-image";
 import { truncateToWholeCharacters } from "@/lib/text-truncate";
 import { postToEmbedParent } from "./embed-parent-message";
 import { type SignerLocale, t } from "@/lib/i18n";
 
-const typedSignatureFont =
-  '"Snell Roundhand", "Brush Script MT", "Segoe Script", cursive';
+const typedSignatureFont = typedSignatureFontFamily;
 
 type SignatureEntry = {
   imageDataUrl?: string | null;
+  /** Where an image came from; all of them are submitted as drawn. */
+  imageSource?: "drawn" | "saved" | "uploaded";
   inputMethod: "drawn" | "typed";
+  remember?: boolean;
   value: string;
 };
 
 type SignatureModalState = {
   fieldId: string;
-  mode: "drawn" | "typed";
+  mode: SignatureMode;
   type: "initials" | "signature";
 };
 
@@ -225,6 +241,56 @@ function getRadioGroup(
   );
 }
 
+/** The checkboxes that are answered together with this one. */
+function getCheckboxGroup(
+  field: SigningCurrentField,
+  fields: readonly SigningCurrentField[],
+) {
+  return fields.filter(
+    (other) =>
+      other.type === "checkbox" &&
+      (other.id === field.id ||
+        (field.groupId !== undefined && other.groupId === field.groupId)),
+  );
+}
+
+/**
+ * How many boxes of this checkbox's group are ticked, and how few and how
+ * many its rule allows.
+ */
+function getCheckboxGroupState(
+  field: SigningCurrentField,
+  fields: readonly SigningCurrentField[],
+  checkboxValues: Record<string, boolean>,
+) {
+  const group = getCheckboxGroup(field, fields);
+  const ticked = group.filter((box) => checkboxValues[box.id]).length;
+
+  return {
+    ...selectionBounds(
+      field.selectionRule ?? "at_least",
+      field.selectionCount,
+      group.length,
+    ),
+    ticked,
+  };
+}
+
+/** A grouped checkbox whose group has more boxes ticked than its rule allows. */
+function isOverfilledCheckbox(
+  field: SigningCurrentField,
+  fields: readonly SigningCurrentField[],
+  checkboxValues: Record<string, boolean>,
+) {
+  if (!isGroupedCheckbox(field)) {
+    return false;
+  }
+
+  const { max, ticked } = getCheckboxGroupState(field, fields, checkboxValues);
+
+  return ticked > max;
+}
+
 function withoutKey(record: Record<string, number>, key: string) {
   if (!(key in record)) {
     return record;
@@ -270,7 +336,12 @@ function getSummaryLabel(field: SigningCurrentField, locale: SignerLocale) {
     case "text":
       return t(locale, "field.summary.text");
     case "checkbox":
-      return t(locale, "field.summary.checkbox");
+      return t(
+        locale,
+        isGroupedCheckbox(field)
+          ? "field.summary.checkboxes"
+          : "field.summary.checkbox",
+      );
     case "number":
       return t(locale, "field.summary.number");
     case "dropdown":
@@ -292,6 +363,11 @@ function isActionSummaryField(field: SigningCurrentField) {
     field.type === "number" ||
     field.type === "dropdown"
   ) {
+    return true;
+  }
+
+  // A checkbox group is listed whatever its rule, so the signer sees it.
+  if (isGroupedCheckbox(field)) {
     return true;
   }
 
@@ -340,6 +416,19 @@ function getCompletionValue(
     return textValues[field.id]?.trim() || t(locale, "live.chooseOne");
   }
 
+  if (isGroupedCheckbox(field)) {
+    const { ticked } = getCheckboxGroupState(field, fields, checkboxValues);
+
+    return t(locale, "live.groupProgress", {
+      count: ticked,
+      rule: describeSelectionRule(
+        field.selectionRule ?? "at_least",
+        field.selectionCount,
+        locale,
+      ),
+    });
+  }
+
   if (field.type === "checkbox") {
     // Only required checkboxes are listed, so an unticked one is still to
     // do (issue #214).
@@ -384,6 +473,16 @@ function isFieldComplete(
     }
 
     return (textValues[field.id] ?? "").trim().length > 0;
+  }
+
+  if (isGroupedCheckbox(field)) {
+    const { max, min, ticked } = getCheckboxGroupState(
+      field,
+      fields,
+      checkboxValues,
+    );
+
+    return ticked >= min && ticked <= max;
   }
 
   if (field.type === "checkbox") {
@@ -481,9 +580,17 @@ function buildSigningSubmissionPayload(
     }
   }
 
+  const remembered = record.currentSignerFields.find(
+    (field) =>
+      field.type === "signature" &&
+      signatureValues[field.id]?.remember &&
+      signatureValues[field.id]?.imageDataUrl,
+  );
+
   return {
     clientTimezoneOffsetMinutes: new Date().getTimezoneOffset(),
     fields,
+    ...(remembered ? { rememberSignatureFieldId: remembered.id } : {}),
   };
 }
 
@@ -510,18 +617,27 @@ function describeProviderProblem(
   }
 }
 
+function entryMode(entry: SignatureEntry | null | undefined) {
+  return entry ? (entry.imageSource ?? entry.inputMethod) : null;
+}
+
 export function SigningLiveShell({
   embedOrigin = null,
   locale = "en",
   record,
+  savedSignature: initialSavedSignature = null,
   signatureProblem = null,
+  canRememberSignature = false,
 }: {
   /** The site framing an embedded signing page, told when it is done. */
   embedOrigin?: string | null;
   locale?: SignerLocale;
   record: SigningPayload;
+  savedSignature?: string | null;
   signatureProblem?: ProviderSignatureProblem | null;
+  canRememberSignature?: boolean;
 }) {
+  const savedSignature = initialSavedSignature;
   const [hasDeclined, setHasDeclined] = useState(false);
   const [activePage, setActivePage] = useState(
     record.currentSignerFields[0]?.page ??
@@ -555,6 +671,12 @@ export function SigningLiveShell({
   // An approver reviews the document and approves or rejects it. They have
   // no fields, and Finish and Decline become Approve and Reject.
   const isApprover = record.signer.role === "approver";
+  const needsConsent = consentedAt === null;
+  // The install chose to ask in the Finish dialog. Approvers, Part 11 and
+  // certificate signatures still agree before the document opens.
+  const consentAtFinish =
+    record.disclosure.atFinish && !isApprover && !part11 && !providerSignature;
+  const needsConsentAtFinish = needsConsent && consentAtFinish;
   const isReauthReady =
     part11 === null ||
     (isMeaningConfirmed &&
@@ -670,22 +792,26 @@ export function SigningLiveShell({
       window.removeEventListener("pageshow", askAgainOnReturn);
     };
   }, [hasUnsubmittedEntries]);
-  // A group of radio buttons is one question: it is listed and counted once.
-  const seenRadioGroups = new Set<string>();
+  // A group of radio buttons or of checkboxes is one question: it is listed
+  // and counted once.
+  const seenGroups = new Set<string>();
   const actionSummaryFields = record.currentSignerFields.filter((field) => {
     if (!isActionSummaryField(field)) {
       return false;
     }
 
-    if (field.type !== "radio" || field.groupId === undefined) {
+    if (
+      (field.type !== "radio" && field.type !== "checkbox") ||
+      field.groupId === undefined
+    ) {
       return true;
     }
 
-    if (seenRadioGroups.has(field.groupId)) {
+    if (seenGroups.has(field.groupId)) {
       return false;
     }
 
-    seenRadioGroups.add(field.groupId);
+    seenGroups.add(field.groupId);
 
     return true;
   });
@@ -704,13 +830,23 @@ export function SigningLiveShell({
     (field) =>
       isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined,
   );
+  // A checkbox group with more boxes ticked than its rule allows. Too few
+  // ticked in a required group is counted with the remaining fields.
+  const checkboxGroupProblem = judgeCheckboxGroups(
+    record.currentSignerFields,
+    (field) => Boolean(checkboxValues[field.id]),
+  );
+  const overfilledCheckboxGroup =
+    checkboxGroupProblem?.kind === "too_many" ? checkboxGroupProblem : null;
   const canFinish =
     remainingFields === 0 &&
     invalidNumberCount === 0 &&
-    tooLongFields.length === 0;
+    tooLongFields.length === 0 &&
+    checkboxGroupProblem === null;
   const isInvalidEntry = (field: SigningCurrentField) =>
     hasInvalidNumber(field, textValues) ||
-    (isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined);
+    (isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined) ||
+    isOverfilledCheckbox(field, record.currentSignerFields, checkboxValues);
   const requiredFieldCount = countAnswerableFields(
     record.currentSignerFields,
     (field) => field.required,
@@ -835,7 +971,8 @@ export function SigningLiveShell({
     if (!existingFieldEntry && reusableEntry) {
       setSignatureValues((current) => ({
         ...current,
-        [field.id]: reusableEntry,
+        // The field it came from already carries any choice to save it.
+        [field.id]: { ...reusableEntry, remember: false },
       }));
       return;
     }
@@ -843,15 +980,19 @@ export function SigningLiveShell({
     setSignatureModal({
       fieldId: field.id,
       mode:
-        existingFieldEntry?.inputMethod ??
-        reusableEntry?.inputMethod ??
-        "typed",
+        entryMode(existingFieldEntry ?? reusableEntry) ??
+        (savedSignature && fieldType === "signature" ? "saved" : "typed"),
       type: fieldType,
     });
   }
 
   async function handleFinishSigning() {
-    if (!canFinish || isSubmitting || !isReauthReady) {
+    if (
+      !canFinish ||
+      isSubmitting ||
+      !isReauthReady ||
+      (needsConsentAtFinish && !isConsentChecked)
+    ) {
       return;
     }
 
@@ -859,6 +1000,11 @@ export function SigningLiveShell({
     setSubmitError(null);
 
     try {
+      if (needsConsentAtFinish && !(await handleConsent())) {
+        setIsSubmitting(false);
+        return;
+      }
+
       const response = await fetch(
         isApprover && record.approveUrl
           ? record.approveUrl
@@ -958,12 +1104,14 @@ export function SigningLiveShell({
 
       if (!response.ok || typeof payload?.consentedAt !== "number") {
         setConsentError(payload?.error ?? t(locale, "consentDialog.saveError"));
-        return;
+        return false;
       }
 
       setConsentedAt(payload.consentedAt);
+      return true;
     } catch {
       setConsentError(t(locale, "consentDialog.saveError"));
+      return false;
     } finally {
       setIsSavingConsent(false);
     }
@@ -1074,6 +1222,50 @@ export function SigningLiveShell({
       />
     );
   }
+
+  const disclosureConsent = needsConsent ? (
+    <>
+      <div
+        aria-label={t(locale, "consentDialog.disclosureRegion")}
+        lang={record.disclosure.language ?? locale}
+        className="well max-h-[45vh] space-y-4 overflow-y-auto px-4 py-4 text-sm leading-6 text-(--secondary) sm:px-5"
+        role="region"
+        tabIndex={0}
+      >
+        {record.disclosure.sections.map((section, index) => (
+          <section key={`${index}-${section.heading}`}>
+            {section.heading ? (
+              <h3 className="font-bold text-(--fg)">{section.heading}</h3>
+            ) : null}
+            <p
+              className={
+                section.heading
+                  ? "mt-1 whitespace-pre-line"
+                  : "whitespace-pre-line"
+              }
+            >
+              {section.text}
+            </p>
+          </section>
+        ))}
+      </div>
+      <label className="flex items-start gap-3 text-sm leading-6 text-(--fg)">
+        <Checkbox
+          aria-label={t(locale, "consentDialog.checkboxAria")}
+          checked={isConsentChecked}
+          className="mt-1"
+          disabled={isSavingConsent}
+          onCheckedChange={(checked) => setIsConsentChecked(checked === true)}
+        />
+        <span>{record.disclosure.statement}</span>
+      </label>
+      {consentError ? (
+        <div className="notice notice-danger" role="alert">
+          {consentError}
+        </div>
+      ) : null}
+    </>
+  ) : null;
 
   return (
     <div lang={locale} className="flex min-h-screen flex-col">
@@ -1360,6 +1552,18 @@ export function SigningLiveShell({
                     })}
                   </p>
                 ) : null}
+                {overfilledCheckboxGroup ? (
+                  <p
+                    className="mt-1.5 text-[0.8125rem] font-semibold leading-5 text-(--danger)"
+                    role="alert"
+                  >
+                    Too many boxes are ticked in a checkbox group marked in red.{" "}
+                    {describeCheckboxGroupProblem(
+                      overfilledCheckboxGroup,
+                      locale,
+                    )}
+                  </p>
+                ) : null}
                 {tooLongFields.map((field) => (
                   <p
                     className="mt-1.5 text-[0.8125rem] font-semibold leading-5 text-(--danger)"
@@ -1465,7 +1669,16 @@ export function SigningLiveShell({
               [signatureModal.type]: entry,
             }));
             setSignatureValues((current) => ({
-              ...current,
+              // One signature is kept per document: the one last chosen to
+              // save, so ticking Save here clears it on the other fields.
+              ...(entry.remember
+                ? Object.fromEntries(
+                    Object.entries(current).map(([id, value]) => [
+                      id,
+                      value.remember ? { ...value, remember: false } : value,
+                    ]),
+                  )
+                : current),
               [signatureModal.fieldId]: entry,
             }));
             setSubmitError(null);
@@ -1485,7 +1698,9 @@ export function SigningLiveShell({
                 : null,
             )
           }
+          savedSignature={savedSignature}
           signatureMode={signatureModal.mode}
+          canRememberSignature={canRememberSignature}
           signerName={record.signer.name}
         />
       ) : null}
@@ -1538,6 +1753,7 @@ export function SigningLiveShell({
               {t(locale, "finishDialog.plainConfirm")}
             </p>
           )}
+          {needsConsentAtFinish ? disclosureConsent : null}
           {part11 ? (
             <div className="grid gap-4">
               <div className="well rounded-xl px-3.5 py-3">
@@ -1602,7 +1818,9 @@ export function SigningLiveShell({
               {t(locale, "finishDialog.back")}
             </ShellButton>
             <ShellButton
-              disabled={!isReauthReady}
+              disabled={
+                !isReauthReady || (needsConsentAtFinish && !isConsentChecked)
+              }
               loading={isSubmitting}
               onClick={handleFinishSigning}
             >
@@ -1624,7 +1842,7 @@ export function SigningLiveShell({
         </DialogFrame>
       ) : null}
 
-      {consentedAt === null && !isDeclineDialogOpen ? (
+      {needsConsent && !consentAtFinish && !isDeclineDialogOpen ? (
         <DialogFrame
           locale={locale}
           description={t(
@@ -1640,44 +1858,7 @@ export function SigningLiveShell({
             isApprover ? "approval.consent.title" : "consentDialog.title",
           )}
         >
-          <div
-            lang={record.disclosure.language ?? locale}
-            className="well max-h-[45vh] space-y-4 overflow-y-auto px-4 py-4 text-sm leading-6 text-(--secondary) sm:px-5"
-          >
-            {record.disclosure.sections.map((section, index) => (
-              <section key={`${index}-${section.heading}`}>
-                {section.heading ? (
-                  <h3 className="font-bold text-(--fg)">{section.heading}</h3>
-                ) : null}
-                <p
-                  className={
-                    section.heading
-                      ? "mt-1 whitespace-pre-line"
-                      : "whitespace-pre-line"
-                  }
-                >
-                  {section.text}
-                </p>
-              </section>
-            ))}
-          </div>
-          <label className="flex items-start gap-3 text-sm leading-6 text-(--fg)">
-            <Checkbox
-              aria-label={t(locale, "consentDialog.checkboxAria")}
-              checked={isConsentChecked}
-              className="mt-1"
-              disabled={isSavingConsent}
-              onCheckedChange={(checked) =>
-                setIsConsentChecked(checked === true)
-              }
-            />
-            <span>{record.disclosure.statement}</span>
-          </label>
-          {consentError ? (
-            <div className="notice notice-danger" role="alert">
-              {consentError}
-            </div>
-          ) : null}
+          {disclosureConsent}
           <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
             <ShellButton
               disabled={isSavingConsent}
@@ -1826,7 +2007,7 @@ function SigningToolbarStatus({
         </p>
         <p className="text-xs leading-tight text-(--tertiary)">
           {pageHasNoFields
-            ? "No fields on this page"
+            ? t(locale, "live.noFieldsOnPage")
             : hasLockedFields
               ? t(locale, "live.lockedValues")
               : t(locale, "live.currentSignerView")}
@@ -2065,11 +2246,25 @@ function CurrentSignerField({
     );
   }
 
+  const groupRule = isGroupedCheckbox(field)
+    ? describeSelectionRule(
+        field.selectionRule ?? "at_least",
+        field.selectionCount,
+        locale,
+      )
+    : null;
+
   return (
     <button
-      aria-label={getFieldLabel(field, locale)}
+      aria-label={
+        groupRule
+          ? `${getFieldLabel(field, locale)}. ${groupRule}`
+          : getFieldLabel(field, locale)
+      }
       aria-pressed={checkboxValue}
-      className={`absolute z-2 flex items-center justify-center rounded-[0.25rem] border-2 border-(--accent) text-(--accent-ink) transition ${
+      className={`absolute z-2 flex items-center justify-center rounded-[0.25rem] border-2 ${
+        isInvalid ? "border-(--danger)" : "border-(--accent)"
+      } text-(--accent-ink) transition ${
         checkboxValue
           ? "bg-[rgb(var(--accent-rgb)/0.14)]"
           : "bg-white hover:bg-[rgb(var(--accent-rgb)/0.10)]"
@@ -2077,6 +2272,7 @@ function CurrentSignerField({
       data-signing-field="true"
       onClick={() => onCheckboxChange(!checkboxValue)}
       style={frame}
+      title={groupRule ?? undefined}
       type="button"
     >
       {checkboxValue ? (
@@ -2228,7 +2424,9 @@ function SignatureModal({
   onClearDrawnSignature,
   onClose,
   onModeChange,
+  savedSignature,
   signatureMode,
+  canRememberSignature,
   signerName,
 }: {
   existingEntry?: SignatureEntry;
@@ -2238,17 +2436,46 @@ function SignatureModal({
   onApply: (entry: SignatureEntry) => void;
   onClearDrawnSignature: () => void;
   onClose: () => void;
-  onModeChange: (mode: "drawn" | "typed") => void;
-  signatureMode: "drawn" | "typed";
+  onModeChange: (mode: SignatureMode) => void;
+  savedSignature: string | null;
+  signatureMode: SignatureMode;
+  canRememberSignature: boolean;
   signerName: string;
 }) {
   const [drawnSignatureDataUrl, setDrawnSignatureDataUrl] = useState<
     string | null
   >(
-    existingEntry?.inputMethod === "drawn"
-      ? (existingEntry.imageDataUrl ?? null)
+    entryMode(existingEntry) === "drawn"
+      ? (existingEntry?.imageDataUrl ?? null)
       : null,
   );
+  const [uploadedSignatureDataUrl, setUploadedSignatureDataUrl] = useState<
+    string | null
+  >(
+    entryMode(existingEntry) === "uploaded"
+      ? (existingEntry?.imageDataUrl ?? null)
+      : null,
+  );
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [rememberSignature, setRememberSignature] = useState(
+    existingEntry?.remember ?? false,
+  );
+  const [isConverting, setIsConverting] = useState(false);
+  // Only the latest file chosen may become the uploaded image.
+  const uploadRequestRef = useRef(0);
+  const imageForMode =
+    signatureMode === "drawn"
+      ? drawnSignatureDataUrl
+      : signatureMode === "uploaded"
+        ? uploadedSignatureDataUrl
+        : signatureMode === "saved"
+          ? savedSignature
+          : null;
+  // Initials stay typed or drawn; one full signature is kept per address.
+  const canRemember =
+    canRememberSignature &&
+    fieldType === "signature" &&
+    (signatureMode === "drawn" || signatureMode === "uploaded");
   const [typedSignatureValue, setTypedSignatureValue] = useState(() => {
     if (existingEntry?.inputMethod === "typed" && existingEntry.value.trim()) {
       return existingEntry.value;
@@ -2276,9 +2503,71 @@ function SignatureModal({
   );
   const normalizedTypedSignatureValue = typedSignatureValue.trim();
   const canApply =
-    signatureMode === "typed"
+    !isConverting &&
+    (signatureMode === "typed"
       ? normalizedTypedSignatureValue.length > 0
-      : Boolean(drawnSignatureDataUrl);
+      : Boolean(imageForMode));
+
+  async function handleUpload(file: File | undefined) {
+    if (!file) {
+      return;
+    }
+
+    const request = ++uploadRequestRef.current;
+
+    setUploadError(null);
+    setUploadedSignatureDataUrl(null);
+    setIsConverting(true);
+
+    try {
+      const dataUrl = await signatureImageFromFile(file);
+
+      if (request === uploadRequestRef.current) {
+        setUploadedSignatureDataUrl(dataUrl);
+      }
+    } catch (error) {
+      if (request === uploadRequestRef.current) {
+        setUploadError(
+          // The image helper explains itself in English only.
+          error instanceof SignatureImageError && locale === "en"
+            ? error.message
+            : t(locale, "modal.uploadReadError"),
+        );
+      }
+    } finally {
+      if (request === uploadRequestRef.current) {
+        setIsConverting(false);
+      }
+    }
+  }
+
+  function handleApply() {
+    if (signatureMode === "typed") {
+      onApply({
+        imageDataUrl: null,
+        inputMethod: "typed",
+        value: normalizedTypedSignatureValue,
+      });
+      return;
+    }
+
+    if (!imageForMode) {
+      return;
+    }
+
+    onApply({
+      imageDataUrl: imageForMode,
+      imageSource: signatureMode,
+      inputMethod: "drawn",
+      remember: canRemember && rememberSignature,
+      value: t(
+        locale,
+        fieldType === "initials"
+          ? "modal.drawnInitials"
+          : "modal.drawnSignature",
+      ),
+    });
+  }
 
   function handleTypedSignatureValueChange(value: string) {
     if (fieldType === "initials") {
@@ -2302,7 +2591,9 @@ function SignatureModal({
       <SignatureModeTabs
         labels={{
           drawn: t(locale, "modal.drawTab"),
+          saved: t(locale, "modal.savedTab"),
           typed: t(locale, "modal.typeTab"),
+          uploaded: t(locale, "modal.uploadTab"),
         }}
         drawnPanel={
           <>
@@ -2330,8 +2621,55 @@ function SignatureModal({
           </>
         }
         mode={signatureMode}
-        onModeChange={onModeChange}
+        onModeChange={(mode) => {
+          setUploadError(null);
+          onModeChange(mode);
+        }}
         primitives={signatureModeTabsPrimitives}
+        savedPanel={
+          savedSignature && fieldType === "signature" ? (
+            <>
+              <div className="flex h-[220px] items-center justify-center rounded-xl border-2 border-dashed border-(--border-strong) bg-white p-4">
+                {/* eslint-disable-next-line @next/next/no-img-element -- a data URL from this page */}
+                <img
+                  alt={t(locale, "modal.savedAlt")}
+                  className="max-h-full max-w-full object-contain"
+                  src={savedSignature}
+                />
+              </div>
+              <p className="text-xs text-(--tertiary)">
+                {t(locale, "modal.savedNote")}
+              </p>
+            </>
+          ) : undefined
+        }
+        uploadedPanel={
+          <>
+            <div className="flex h-[220px] items-center justify-center rounded-xl border-2 border-dashed border-(--border-strong) bg-white p-4">
+              {uploadedSignatureDataUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element -- a data URL made in this browser
+                <img
+                  alt={t(locale, "modal.uploadedAlt")}
+                  className="max-h-full max-w-full object-contain"
+                  src={uploadedSignatureDataUrl}
+                />
+              ) : (
+                <p className="text-center text-sm text-(--tertiary)">
+                  {t(locale, "modal.uploadHint")}
+                </p>
+              )}
+            </div>
+            <label className="block">
+              <span className="sr-only">{t(locale, "modal.uploadChoose")}</span>
+              <input
+                accept="image/png,image/jpeg,image/webp"
+                className="block w-full text-sm text-(--secondary) file:mr-3 file:rounded-lg file:border-0 file:bg-(--surface-strong) file:px-3 file:py-2 file:text-sm file:font-semibold"
+                onChange={(event) => void handleUpload(event.target.files?.[0])}
+                type="file"
+              />
+            </label>
+          </>
+        }
         typedPanel={
           <>
             <label className="grid gap-1.5">
@@ -2373,33 +2711,28 @@ function SignatureModal({
         }
       />
 
+      {canRemember ? (
+        <label className="flex items-center gap-2 text-sm text-(--secondary)">
+          <input
+            checked={rememberSignature}
+            onChange={(event) => setRememberSignature(event.target.checked)}
+            type="checkbox"
+          />
+          {t(locale, "modal.rememberSignature")}
+        </label>
+      ) : null}
+
+      {uploadError ? (
+        <p className="notice notice-warning" role="alert">
+          {uploadError}
+        </p>
+      ) : null}
+
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
         <ShellButton onClick={onClose} variant="secondary">
           {t(locale, "modal.cancel")}
         </ShellButton>
-        <ShellButton
-          disabled={!canApply}
-          onClick={() =>
-            onApply(
-              signatureMode === "drawn"
-                ? {
-                    imageDataUrl: drawnSignatureDataUrl,
-                    inputMethod: "drawn",
-                    value: t(
-                      locale,
-                      fieldType === "initials"
-                        ? "modal.drawnInitials"
-                        : "modal.drawnSignature",
-                    ),
-                  }
-                : {
-                    imageDataUrl: null,
-                    inputMethod: "typed",
-                    value: normalizedTypedSignatureValue,
-                  },
-            )
-          }
-        >
+        <ShellButton disabled={!canApply} onClick={handleApply}>
           {fieldType === "initials"
             ? t(locale, "modal.applyInitials")
             : t(locale, "modal.applySignature")}
