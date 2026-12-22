@@ -1659,10 +1659,15 @@ export async function recordSignerPhoto(
 
   try {
     await withTransaction(async (tx) => {
-      const current = await queryOne<{ photoKey: string | null }>(
+      const current = await queryOne<{
+        expiresAt: number | null;
+        photoKey: string | null;
+      }>(
         tx,
         `
-          SELECT photo_key AS "photoKey"
+          SELECT
+            photo_key AS "photoKey",
+            signing_token_expires_at AS "expiresAt"
           FROM signers
           WHERE id = $1
             AND envelope_id = $2
@@ -1673,7 +1678,15 @@ export async function recordSignerPhoto(
         [signerId, context.envelope.id, presentedTokenHash],
       );
 
-      if (!current) {
+      // As in lockSignerForPresentedToken, the expiry is checked once the
+      // lock is held: removing an embedding site expires its links without
+      // changing the token hash or the status, and an upload already under
+      // way must not save a photo on a link revoked meanwhile.
+      if (
+        !current ||
+        (current.expiresAt !== null &&
+          current.expiresAt < Math.floor(Date.now() / 1000))
+      ) {
         throw new SigningMutationError(
           "This signing link is no longer active.",
           409,

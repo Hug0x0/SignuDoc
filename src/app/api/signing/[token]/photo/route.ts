@@ -21,6 +21,8 @@ import {
   verificationRequiredResponse,
   verifiedMethodsForRequest,
 } from "@/lib/signing-route";
+import { MAX_SIGNER_PHOTO_REQUEST_BYTES } from "@/lib/signer-photo";
+import { readLimitedBody } from "@/lib/utils/limited-body";
 
 type PhotoRouteContext = {
   params: Promise<{
@@ -29,6 +31,28 @@ type PhotoRouteContext = {
 };
 
 const NO_STORE = { "cache-control": "private, no-store" };
+const TOO_LARGE = Symbol("too_large");
+
+/**
+ * Reads the JSON body without going past the photo request budget: null
+ * when it is not JSON, "too_large" when it is bigger than any photo.
+ */
+async function readPhotoBody(request: Request): Promise<unknown> {
+  const body = await readLimitedBody(
+    request,
+    MAX_SIGNER_PHOTO_REQUEST_BYTES,
+  ).catch(() => new Uint8Array());
+
+  if (!body) {
+    return TOO_LARGE;
+  }
+
+  try {
+    return JSON.parse(new TextDecoder().decode(body)) as unknown;
+  } catch {
+    return null;
+  }
+}
 
 // The live photo a signer takes of themselves when the sender asked for
 // one (issue #354). Only ever received here: the photo is never sent back
@@ -52,9 +76,18 @@ export async function POST(request: Request, context: PhotoRouteContext) {
     return rateLimitResponse;
   }
 
+  const body = await readPhotoBody(request);
+
+  if (body === TOO_LARGE) {
+    return NextResponse.json(
+      { error: "This photo is too large. Take it again." },
+      { headers: NO_STORE, status: 413 },
+    );
+  }
+
   try {
     return NextResponse.json(
-      await recordSignerPhoto(token, await request.json().catch(() => null), {
+      await recordSignerPhoto(token, body, {
         database: getDb(),
         requestMeta: {
           ipAddress: getClientIpAddress(request.headers),

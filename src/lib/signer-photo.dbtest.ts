@@ -426,3 +426,53 @@ test("correcting the signer clears the previous person's photo and queues its fi
 
   assert.equal(pending.rows[0]?.envelope_id, envelope.envelopeId);
 });
+
+test("a photo upload under way does not save once the link has been revoked", async () => {
+  const envelope = await createEnvelope({ requirePhoto: true });
+  const keptKeys: string[] = [];
+  // Removing an embedding site expires its links while the token hash and
+  // the status stay as they were. Doing it during the upload is the window
+  // between the first check and the signer lock.
+  const revokingStorage: StorageService = {
+    ...storageService,
+    async putObject(input) {
+      keptKeys.push(input.key);
+      const stored = await storageService.putObject(input);
+      await database.query(
+        `update signers set signing_token_expires_at = $1 where id = $2`,
+        [Math.floor(Date.now() / 1000) - 60, envelope.signerId],
+      );
+      return stored;
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      recordSignerPhoto(
+        envelope.token,
+        {
+          faceCheck: "face_check_unavailable",
+          imageDataUrl: `data:image/jpeg;base64,${jpegBytes(640, 480).toString("base64")}`,
+          motionDetected: true,
+        },
+        { database, requestMeta, storageService: revokingStorage },
+      ),
+    (error: unknown) =>
+      error instanceof SigningMutationError && error.statusCode === 409,
+  );
+
+  const row = await photoRow(envelope.signerId);
+  const events = await listAuditEventsForEnvelope(
+    envelope.envelopeId,
+    database,
+  );
+
+  assert.equal(row.photo_key, null, "no photo was saved");
+  assert.equal(keptKeys.length, 1);
+  assert.equal(
+    await storedObjectExists(keptKeys[0]!),
+    false,
+    "the uploaded file was deleted",
+  );
+  assert.ok(!events.some((event) => event.event === "photo_captured"));
+});

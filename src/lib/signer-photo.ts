@@ -30,6 +30,14 @@ export const MAX_SIGNER_PHOTO_BYTES = 1.5 * 1024 * 1024;
 const MAX_SIGNER_PHOTO_DATA_URL_LENGTH =
   Math.ceil(MAX_SIGNER_PHOTO_BYTES / 3) * 4 + 64;
 
+/**
+ * The largest photo request body read: the data URL above plus room for
+ * the JSON around it and the browser's check results. The route stops
+ * reading past this, before parsing the body or checking the link.
+ */
+export const MAX_SIGNER_PHOTO_REQUEST_BYTES =
+  MAX_SIGNER_PHOTO_DATA_URL_LENGTH + 4 * 1024;
+
 export const MIN_SIGNER_PHOTO_SIDE = 120;
 export const MAX_SIGNER_PHOTO_SIDE = 4096;
 const MAX_SIGNER_PHOTO_PIXELS = 12_000_000;
