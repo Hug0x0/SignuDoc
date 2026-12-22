@@ -431,6 +431,12 @@ export const ptBR: Partial<Record<SignerMessageKey, Message>> = {
   "live.nextPage": "Próxima página",
   "live.readyToFinish": "Pronto para concluir",
   "live.tapToSign": "Toque para assinar",
+  "live.tooManyBoxes":
+    "Há caixas demais marcadas em um grupo de caixas destacado em vermelho. {rule}",
+  "live.numberBoxFull":
+    "Um campo numérico na página {page} está cheio: reduza sua resposta para no máximo {max} caracteres para que ela caiba inteira no documento.",
+  "live.textBoxFull":
+    "Um campo de texto na página {page} está cheio: reduza sua resposta para no máximo {max} caracteres para que ela caiba inteira no documento.",
   "live.toolbar.manyRemaining": "{count} obrigatórios restantes",
   "live.unchecked": "Desmarcado",
   "meaning.approval.label": "Aprovação",

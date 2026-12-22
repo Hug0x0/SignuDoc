@@ -1557,11 +1557,12 @@ export function SigningLiveShell({
                     className="mt-1.5 text-[0.8125rem] font-semibold leading-5 text-(--danger)"
                     role="alert"
                   >
-                    Too many boxes are ticked in a checkbox group marked in red.{" "}
-                    {describeCheckboxGroupProblem(
-                      overfilledCheckboxGroup,
-                      locale,
-                    )}
+                    {t(locale, "live.tooManyBoxes", {
+                      rule: describeCheckboxGroupProblem(
+                        overfilledCheckboxGroup,
+                        locale,
+                      ),
+                    })}
                   </p>
                 ) : null}
                 {tooLongFields.map((field) => (
@@ -1570,10 +1571,13 @@ export function SigningLiveShell({
                     key={field.id}
                     role="alert"
                   >
-                    A {field.type === "number" ? "number" : "text"} box on page{" "}
-                    {field.page} is full: shorten your answer to{" "}
-                    {tooLongAnswers[field.id]} characters or fewer so all of it
-                    fits on the document.
+                    {t(
+                      locale,
+                      field.type === "number"
+                        ? "live.numberBoxFull"
+                        : "live.textBoxFull",
+                      { max: tooLongAnswers[field.id]!, page: field.page },
+                    )}
                   </p>
                 ))}
                 <div

@@ -426,6 +426,12 @@ export const en = {
   "live.nextPage": "Next page",
   "live.readyToFinish": "Ready to finish",
   "live.tapToSign": "Tap to sign",
+  "live.tooManyBoxes":
+    "Too many boxes are ticked in a checkbox group marked in red. {rule}",
+  "live.numberBoxFull":
+    "A number box on page {page} is full: shorten your answer to {max} characters or fewer so all of it fits on the document.",
+  "live.textBoxFull":
+    "A text box on page {page} is full: shorten your answer to {max} characters or fewer so all of it fits on the document.",
   "live.toolbar.manyRemaining": "{count} required remaining",
   "live.unchecked": "Unchecked",
   "meaning.approval.label": "Approval",
@@ -976,6 +982,12 @@ export const es: Partial<Record<SignerMessageKey, Message>> = {
   "live.nextPage": "Página siguiente",
   "live.readyToFinish": "Listo para terminar",
   "live.tapToSign": "Toque para firmar",
+  "live.tooManyBoxes":
+    "Hay demasiadas casillas marcadas en un grupo de casillas señalado en rojo. {rule}",
+  "live.numberBoxFull":
+    "Un campo de número de la página {page} está lleno: acorte su respuesta a {max} caracteres o menos para que quepa entera en el documento.",
+  "live.textBoxFull":
+    "Un campo de texto de la página {page} está lleno: acorte su respuesta a {max} caracteres o menos para que quepa entera en el documento.",
   "live.toolbar.manyRemaining": "{count} pendientes",
   "live.unchecked": "Sin marcar",
   "meaning.approval.label": "Aprobación",
