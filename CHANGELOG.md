@@ -8,6 +8,13 @@ release says when it does.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-22
+
+Templates can be shared with a team and set up straight from a PDF, and small
+signing fields are easy to fill in on a phone. Contributed by @bastiman85 and
+@mattsuthe, from an idea by @Jlen81. This release adds two database
+migrations: see the end of this entry.
+
 ### Added
 
 - Templates can be shared with the owner's teams (#262). Under Templates,
@@ -20,7 +27,8 @@ release says when it does.
   administrator who receives its finished envelopes. Sharing, using a
   teammate's template and deleting someone else's are in the site audit
   trail. `GET /api/v1/templates` lists shared templates too, with `shared`
-  and `owner`. A migration adds `templates.shared_with_teams`.
+  and `owner`. A migration adds `templates.shared_with_teams`. (PR #357 by
+  @bastiman85, issue #262 by @Jlen81.)
 - A template can be set up straight from a PDF, without an envelope.
   Templates, New template: upload the PDF and name it, name who signs by
   role ("Client", "Landlord") with the same signing order, approvers and
@@ -28,7 +36,28 @@ release says when it does.
   same editor. Each step is saved as it goes. A template left before every
   signer has a Signature field is listed as not ready, with what is missing
   and a Finish setting up button. A migration adds `templates.fields_revision`
-  and `templates.pages`.
+  and `templates.pages`. (PR #358 by @bastiman85.)
+
+### Fixed
+
+- On a phone, a small text, number or dropdown field no longer cuts off what
+  the signer types. On a touch screen or a screen 767px wide or less, a field
+  shorter or narrower than a line of text opens a sheet from the bottom of
+  the screen with a full-size input, and its error is read out by screen
+  readers. Inputs on phones are 16px so iOS does not zoom in. Desktop still
+  edits in place, and a page redraw on zoom or resize no longer flashes a
+  loading state. (PR #360 by @mattsuthe.)
+
+### Upgrading
+
+This release adds two non-breaking migrations:
+
+- `20261215120000_shared_templates.sql` adds `templates.shared_with_teams`.
+- `20261216120000_template_editing.sql` adds `templates.fields_revision` and
+  `templates.pages`.
+
+On Vercel the production build applies the migrations. On other hosts, run
+`npm run db:migrate` as on every deploy. There are no new settings.
 
 ## [0.9.9] - 2026-12-08
 
@@ -1350,6 +1379,7 @@ checked against the real services:
 
 SignuDoc is software, not legal advice. See the README's legal disclaimer.
 
+[0.10.0]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.10.0
 [0.9.9]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.9
 [0.9.8]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.8
 [0.9.7]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.7

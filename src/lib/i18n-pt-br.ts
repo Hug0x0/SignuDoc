@@ -426,6 +426,7 @@ export const ptBR: Partial<Record<SignerMessageKey, Message>> = {
     "Um campo numérico marcado em vermelho não contém um número. {message}",
   "live.oneRemaining": "{count} campo obrigatório restante",
   "live.optional": "Opcional",
+  "live.done": "Concluir",
   "live.pageOf": "Página {page} de {count}",
   "live.previousPage": "Página anterior",
   "live.nextPage": "Próxima página",
