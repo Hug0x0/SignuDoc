@@ -7,8 +7,8 @@ import { finishOrdinarySigning } from "./support/finish-ordinary-signing";
 import { extractLink, waitForEmail } from "./support/outbox";
 import { writeSamplePdf } from "./support/sample-pdf";
 
-// Runs after signing-flow.spec.ts, which sets up the install and its
-// administrator. Every other test signs with the default, agreeing before
+// admin.setup.ts sets up the install and its administrator first.
+// Every other test signs with the default, agreeing before
 // the document opens, so this one puts the default back when it ends.
 
 const SIGNER_EMAIL = "fern.finish@example.com";
