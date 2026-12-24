@@ -8,28 +8,6 @@ release says when it does.
 
 ## [Unreleased]
 
-### Added
-
-- Templates can be shared with the owner's teams (#262). Under Templates,
-  "Share with my teams" (also a box when saving one) lets everyone on any of
-  the owner's teams see and use it, or send it to many; they find it under
-  "From my teams". The draft it makes is theirs. Only the owner shares it or
-  stops sharing it. Administrators see every shared template and may delete
-  one; private templates stay private. When an account is closed on an
-  install that keeps its records, its shared templates move to the
-  administrator who receives its finished envelopes. Sharing, using a
-  teammate's template and deleting someone else's are in the site audit
-  trail. `GET /api/v1/templates` lists shared templates too, with `shared`
-  and `owner`. A migration adds `templates.shared_with_teams`.
-- A template can be set up straight from a PDF, without an envelope.
-  Templates, New template: upload the PDF and name it, name who signs by
-  role ("Client", "Landlord") with the same signing order, approvers and
-  signing at the same time as on an envelope, then place the fields in the
-  same editor. Each step is saved as it goes. A template left before every
-  signer has a Signature field is listed as not ready, with what is missing
-  and a Finish setting up button. A migration adds `templates.fields_revision`
-  and `templates.pages`.
-
 ### Sending and signing
 
 - A new Stamp field. The sender places it and resizes it like any other
@@ -46,6 +24,57 @@ release says when it does.
 
 This adds one database migration, `20261208120000_stamp_fields.sql`: it
 allows the `stamp` field type and adds the `saved_stamps` table.
+
+## [0.10.0] - 2026-12-22
+
+Templates can be shared with a team and set up straight from a PDF, and small
+signing fields are easy to fill in on a phone. Contributed by @bastiman85 and
+@mattsuthe, from an idea by @Jlen81. This release adds two database
+migrations: see the end of this entry.
+
+### Added
+
+- Templates can be shared with the owner's teams (#262). Under Templates,
+  "Share with my teams" (also a box when saving one) lets everyone on any of
+  the owner's teams see and use it, or send it to many; they find it under
+  "From my teams". The draft it makes is theirs. Only the owner shares it or
+  stops sharing it. Administrators see every shared template and may delete
+  one; private templates stay private. When an account is closed on an
+  install that keeps its records, its shared templates move to the
+  administrator who receives its finished envelopes. Sharing, using a
+  teammate's template and deleting someone else's are in the site audit
+  trail. `GET /api/v1/templates` lists shared templates too, with `shared`
+  and `owner`. A migration adds `templates.shared_with_teams`. (PR #357 by
+  @bastiman85, issue #262 by @Jlen81.)
+- A template can be set up straight from a PDF, without an envelope.
+  Templates, New template: upload the PDF and name it, name who signs by
+  role ("Client", "Landlord") with the same signing order, approvers and
+  signing at the same time as on an envelope, then place the fields in the
+  same editor. Each step is saved as it goes. A template left before every
+  signer has a Signature field is listed as not ready, with what is missing
+  and a Finish setting up button. A migration adds `templates.fields_revision`
+  and `templates.pages`. (PR #358 by @bastiman85.)
+
+### Fixed
+
+- On a phone, a small text, number or dropdown field no longer cuts off what
+  the signer types. On a touch screen or a screen 767px wide or less, a field
+  shorter or narrower than a line of text opens a sheet from the bottom of
+  the screen with a full-size input, and its error is read out by screen
+  readers. Inputs on phones are 16px so iOS does not zoom in. Desktop still
+  edits in place, and a page redraw on zoom or resize no longer flashes a
+  loading state. (PR #360 by @mattsuthe.)
+
+### Upgrading
+
+This release adds two non-breaking migrations:
+
+- `20261215120000_shared_templates.sql` adds `templates.shared_with_teams`.
+- `20261216120000_template_editing.sql` adds `templates.fields_revision` and
+  `templates.pages`.
+
+On Vercel the production build applies the migrations. On other hosts, run
+`npm run db:migrate` as on every deploy. There are no new settings.
 
 ## [0.9.9] - 2026-12-08
 
@@ -1367,6 +1396,7 @@ checked against the real services:
 
 SignuDoc is software, not legal advice. See the README's legal disclaimer.
 
+[0.10.0]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.10.0
 [0.9.9]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.9
 [0.9.8]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.8
 [0.9.7]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.7

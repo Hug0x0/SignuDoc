@@ -20,9 +20,7 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-// Runs after signing-flow.spec.ts, which sets up the install and its
-// administrator. The file name keeps it after that one: Playwright runs
-// the files in alphabetical order.
+// admin.setup.ts sets up the install and its administrator first.
 //
 // Set E2E_SCREENSHOT_DIR to also keep a picture of the Templates page as
 // each of the three people sees it.

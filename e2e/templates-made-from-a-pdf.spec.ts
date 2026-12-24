@@ -5,9 +5,7 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { signInAsAdministrator } from "./support/admin-session";
 import { writeSamplePdf } from "./support/sample-pdf";
 
-// Runs after signing-flow.spec.ts, which sets up the install and its
-// administrator. The file name keeps it after that one: Playwright runs
-// the files in alphabetical order.
+// admin.setup.ts sets up the install and its administrator first.
 //
 // Set E2E_SCREENSHOT_DIR to also keep a picture of each step.
 
