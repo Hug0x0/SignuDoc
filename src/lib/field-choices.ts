@@ -584,19 +584,26 @@ export function listExecutionChoices(
 }
 
 /**
+ * The block chosen in each execution choice, by choice id. A Map and not an
+ * object: a choice id is the sender's own text, and one such as
+ * "constructor" or "toString" would find a property every object inherits.
+ */
+export type ChosenExecutionOptions = ReadonlyMap<string, string>;
+
+/**
  * Whether a field is to be filled in, given the blocks chosen so far: a
  * field outside any execution choice always is, and a field of a block only
  * when that block is the one chosen.
  */
 export function isApplicableField(
   field: Pick<ExecutionChoiceField, "executionChoiceId" | "executionOption">,
-  chosen: Readonly<Record<string, string>>,
+  chosen: ChosenExecutionOptions,
 ): boolean {
   if (!field.executionChoiceId || !field.executionOption) {
     return true;
   }
 
-  return chosen[field.executionChoiceId] === field.executionOption;
+  return chosen.get(field.executionChoiceId) === field.executionOption;
 }
 
 /**
@@ -606,13 +613,13 @@ export function isApplicableField(
  */
 export function isNotApplicableField(
   field: Pick<ExecutionChoiceField, "executionChoiceId" | "executionOption">,
-  chosen: Readonly<Record<string, string>>,
+  chosen: ChosenExecutionOptions,
 ): boolean {
   if (!field.executionChoiceId || !field.executionOption) {
     return false;
   }
 
-  const option = chosen[field.executionChoiceId];
+  const option = chosen.get(field.executionChoiceId);
 
   return option !== undefined && option !== field.executionOption;
 }

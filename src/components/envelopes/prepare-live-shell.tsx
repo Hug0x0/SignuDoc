@@ -1924,7 +1924,25 @@ function FieldEditor({
   // stands for the saved value. Otherwise, after the window changes width,
   // typing would put the stale text back over what was saved.
   const shownLabel = labelTextToShow(labelDraft, field.label);
-  const shownBlockName = labelTextToShow(blockNameDraft, field.executionOption);
+  // A name another block of this choice already has is kept in the box,
+  // with a warning, and not saved: renaming to it would merge the two
+  // blocks, as typing "AB" over "B" next to "A" passes through "A".
+  const blockNameTaken = (text: string) => {
+    const name = toWellFormedText(text).trim();
+
+    return (
+      name !== field.executionOption &&
+      executionChoices.some(
+        (choice) =>
+          choice.choiceId === field.executionChoiceId &&
+          choice.options.includes(name),
+      )
+    );
+  };
+  const draftBlockNameTaken = blockNameTaken(blockNameDraft);
+  const shownBlockName = draftBlockNameTaken
+    ? blockNameDraft
+    : labelTextToShow(blockNameDraft, field.executionOption);
   const shownOptions = optionsTextToShow(optionsDraft, field.options);
   // For the same reason its inputs cannot share fixed ids.
   const editorId = useId();
@@ -2280,19 +2298,37 @@ function FieldEditor({
               <input
                 className="field-input mt-2"
                 id={blockNameId}
+                aria-describedby={
+                  draftBlockNameTaken ? `${blockNameId}-taken` : undefined
+                }
+                aria-invalid={draftBlockNameTaken || undefined}
                 maxLength={MAX_EXECUTION_OPTION_LENGTH}
+                onBlur={() => {
+                  if (draftBlockNameTaken) {
+                    setBlockNameDraft(field.executionOption ?? "");
+                  }
+                }}
                 onChange={(event) => {
                   setBlockNameDraft(event.target.value);
 
                   const name = toWellFormedText(event.target.value).trim();
 
-                  if (name) {
+                  if (name && !blockNameTaken(name)) {
                     onRenameExecutionBlock(name);
                   }
                 }}
                 placeholder="Sole director"
                 value={shownBlockName}
               />
+              {draftBlockNameTaken ? (
+                <p
+                  className="mt-1.5 px-1 text-xs leading-5 font-semibold text-(--warning)"
+                  id={`${blockNameId}-taken`}
+                >
+                  Another block of this choice is already called that. Give this
+                  one a different name.
+                </p>
+              ) : null}
             </>
           ) : null}
           <p
@@ -2539,6 +2575,19 @@ function renameExecutionBlock(
     const source = currentFields.find((field) => field.id === fieldId);
 
     if (!source?.executionChoiceId || !source.executionOption) {
+      return currentFields;
+    }
+
+    // Another block of the choice already has this name: renaming would
+    // merge the two, and they could not be told apart again.
+    if (
+      currentFields.some(
+        (field) =>
+          field.executionChoiceId === source.executionChoiceId &&
+          field.executionOption !== source.executionOption &&
+          field.executionOption === option,
+      )
+    ) {
       return currentFields;
     }
 

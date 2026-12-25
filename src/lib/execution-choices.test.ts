@@ -73,12 +73,12 @@ test("a field is applicable outside any choice, or in the chosen block only", ()
   const two = blockField("Two directors");
 
   // Nothing chosen yet: the blocks are neither filled in nor N/A.
-  assert.equal(isApplicableField(plain, {}), true);
-  assert.equal(isApplicableField(sole, {}), false);
-  assert.equal(isNotApplicableField(sole, {}), false);
-  assert.equal(isNotApplicableField(plain, {}), false);
+  assert.equal(isApplicableField(plain, new Map()), true);
+  assert.equal(isApplicableField(sole, new Map()), false);
+  assert.equal(isNotApplicableField(sole, new Map()), false);
+  assert.equal(isNotApplicableField(plain, new Map()), false);
 
-  const chosen = { execution: "Two directors" };
+  const chosen = new Map([["execution", "Two directors"]]);
 
   assert.equal(isApplicableField(two, chosen), true);
   assert.equal(isNotApplicableField(two, chosen), false);
@@ -396,4 +396,23 @@ test("a submission may name as many choices as the document holds", () => {
     }).success,
     true,
   );
+});
+
+test("a choice id named like an object property is not mistaken for a choice made", () => {
+  for (const choiceId of [
+    "constructor",
+    "toString",
+    "__proto__",
+    "hasOwnProperty",
+  ]) {
+    const block = blockField("Sole director", choiceId);
+
+    assert.equal(isApplicableField(block, new Map()), false, choiceId);
+    assert.equal(isNotApplicableField(block, new Map()), false, choiceId);
+    assert.equal(
+      isApplicableField(block, new Map([[choiceId, "Sole director"]])),
+      true,
+      choiceId,
+    );
+  }
 });

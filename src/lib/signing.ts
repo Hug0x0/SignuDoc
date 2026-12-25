@@ -2625,13 +2625,15 @@ function buildSignerSubmission(
     );
   }
 
-  const chosenOptions: Record<string, string> = Object.fromEntries(
+  // A Map, as on the signing page: a choice id such as "constructor" would
+  // find a property every object inherits.
+  const chosenOptions = new Map(
     executionChoices.map((choice) => [choice.choiceId, choice.option]),
   );
   const isNotApplicable = (field: (typeof currentSignerFields)[number]) =>
     field.executionChoiceId !== undefined &&
     field.executionOption !== undefined &&
-    chosenOptions[field.executionChoiceId] !== field.executionOption;
+    chosenOptions.get(field.executionChoiceId) !== field.executionOption;
   const applicableFields = currentSignerFields.filter(
     (field) => !isNotApplicable(field),
   );

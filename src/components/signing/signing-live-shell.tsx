@@ -63,6 +63,7 @@ import {
 import { type SigningSubmission } from "@/lib/schemas/field";
 import { MAX_DECLINE_REASON_LENGTH } from "@/lib/schemas/signer";
 import {
+  type ChosenExecutionOptions,
   countAnswerableFields,
   describeCheckboxGroupProblem,
   describeSelectionRule,
@@ -518,7 +519,7 @@ function getVisibleFieldValue(field: SigningVisibleField) {
  */
 function buildSigningSubmissionPayload(
   applicableFields: readonly SigningCurrentField[],
-  chosenOptions: Readonly<Record<string, string>>,
+  chosenOptions: ChosenExecutionOptions,
   { checkboxValues, signatureValues, textValues }: EnteredValues,
 ): SigningSubmission {
   const fields: SigningSubmission["fields"] = [];
@@ -583,7 +584,7 @@ function buildSigningSubmissionPayload(
       signatureValues[field.id]?.remember &&
       signatureValues[field.id]?.imageDataUrl,
   );
-  const executionChoices = Object.entries(chosenOptions).map(
+  const executionChoices = Array.from(chosenOptions).map(
     ([choiceId, option]) => ({ choiceId, option }),
   );
 
@@ -646,15 +647,15 @@ export function SigningLiveShell({
   );
   // The signing block the signer chose in each execution choice. The other
   // blocks' fields are not applicable: not filled in, and marked N/A.
-  const [chosenOptions, setChosenOptions] = useState<Record<string, string>>(
-    {},
+  const [chosenOptions, setChosenOptions] = useState<ChosenExecutionOptions>(
+    () => new Map(),
   );
   const executionChoices = listExecutionChoices(record.currentSignerFields);
   const applicableFields = record.currentSignerFields.filter((field) =>
     isApplicableField(field, chosenOptions),
   );
   const unansweredChoiceCount = executionChoices.filter(
-    (choice) => chosenOptions[choice.choiceId] === undefined,
+    (choice) => !chosenOptions.has(choice.choiceId),
   ).length;
   const [consentedAt, setConsentedAt] = useState(record.consentedAt);
   const [isConsentChecked, setIsConsentChecked] = useState(false);
@@ -770,7 +771,7 @@ export function SigningLiveShell({
     (Object.keys(signatureValues).length > 0 ||
       Object.values(textValues).some((value) => value.trim().length > 0) ||
       Object.values(checkboxValues).some(Boolean) ||
-      Object.keys(chosenOptions).length > 0);
+      chosenOptions.size > 0);
   const leavingOnPurposeRef = useRef(false);
 
   useEffect(() => {
@@ -971,7 +972,7 @@ export function SigningLiveShell({
 
   function chooseExecutionOption(choiceId: string, option: string) {
     setSubmitError(null);
-    setChosenOptions((current) => ({ ...current, [choiceId]: option }));
+    setChosenOptions((current) => new Map(current).set(choiceId, option));
 
     // Shows the chosen block when none of its fields is on this page.
     const blockFields = record.currentSignerFields.filter(
@@ -1356,7 +1357,7 @@ export function SigningLiveShell({
               ? executionChoices.map((choice, index) => (
                   <ExecutionChoicePicker
                     choice={choice}
-                    chosenOption={chosenOptions[choice.choiceId] ?? null}
+                    chosenOption={chosenOptions.get(choice.choiceId) ?? null}
                     count={executionChoices.length}
                     disabled={isSubmitting}
                     index={index}
@@ -1487,8 +1488,7 @@ export function SigningLiveShell({
                               field={field}
                               isChoiceMade={
                                 field.executionChoiceId !== undefined &&
-                                chosenOptions[field.executionChoiceId] !==
-                                  undefined
+                                chosenOptions.has(field.executionChoiceId)
                               }
                               key={field.id}
                               onChoose={() => {
@@ -1668,11 +1668,11 @@ export function SigningLiveShell({
               <div className="mt-3 space-y-2">
                 {executionChoices.map((choice) => (
                   <FieldStatusRow
-                    isComplete={chosenOptions[choice.choiceId] !== undefined}
+                    isComplete={chosenOptions.has(choice.choiceId)}
                     isInvalid={false}
                     key={`choice-${choice.choiceId}`}
                     label="Signing block"
-                    value={chosenOptions[choice.choiceId] ?? "Choose one"}
+                    value={chosenOptions.get(choice.choiceId) ?? "Choose one"}
                   />
                 ))}
                 {actionSummaryFields.map((field) => (
