@@ -476,3 +476,52 @@ test("a photo upload under way does not save once the link has been revoked", as
   );
   assert.ok(!events.some((event) => event.event === "photo_captured"));
 });
+
+test("a photo upload under way does not save once the envelope has been voided", async () => {
+  const envelope = await createEnvelope({ requirePhoto: true });
+  const keptKeys: string[] = [];
+  // The photo transaction takes the envelope before the signer, as a void
+  // does, so it waits for a void under way and then finds it voided.
+  const voidingStorage: StorageService = {
+    ...storageService,
+    async putObject(input) {
+      keptKeys.push(input.key);
+      const stored = await storageService.putObject(input);
+      await database.query(
+        `update envelopes set status = 'voided' where id = $1`,
+        [envelope.envelopeId],
+      );
+      return stored;
+    },
+  };
+
+  await assert.rejects(
+    () =>
+      recordSignerPhoto(
+        envelope.token,
+        {
+          faceCheck: "face_check_unavailable",
+          imageDataUrl: `data:image/jpeg;base64,${jpegBytes(640, 480).toString("base64")}`,
+          motionDetected: true,
+        },
+        { database, requestMeta, storageService: voidingStorage },
+      ),
+    (error: unknown) =>
+      error instanceof SigningMutationError && error.statusCode === 409,
+  );
+
+  const row = await photoRow(envelope.signerId);
+  const events = await listAuditEventsForEnvelope(
+    envelope.envelopeId,
+    database,
+  );
+
+  assert.equal(row.photo_key, null, "no photo was saved");
+  assert.equal(keptKeys.length, 1);
+  assert.equal(
+    await storedObjectExists(keptKeys[0]!),
+    false,
+    "the uploaded file was deleted",
+  );
+  assert.ok(!events.some((event) => event.event === "photo_captured"));
+});

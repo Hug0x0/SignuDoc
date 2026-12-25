@@ -1659,6 +1659,13 @@ export async function recordSignerPhoto(
 
   try {
     await withTransaction(async (tx) => {
+      // The envelope first and the signer after, as a void, a signature and
+      // a decline take them. A void holds the envelope and then the audit
+      // chain before it updates the signers; taking the signer first here
+      // could leave each waiting for the other until Postgres cancelled one.
+      // This also refuses a photo on an envelope voided during the upload.
+      await lockSentEnvelope(context.envelope.id, tx);
+
       const current = await queryOne<{
         expiresAt: number | null;
         photoKey: string | null;
